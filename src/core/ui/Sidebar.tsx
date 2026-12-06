@@ -60,7 +60,7 @@ function NavItem({
         ) : external ? (
           <ArrowUpRight className="ml-auto size-3.5 shrink-0 text-ink-faint transition group-hover:text-ink-dim" />
         ) : active ? (
-          <span className="dot ml-auto animate-pulse-soft" style={{ color: accent }} />
+          <span className="dot ml-auto" style={{ color: accent }} />
         ) : null}
       </span>
     </IntentLink>
@@ -131,7 +131,7 @@ function NavGroup({
         />
         <span className="font-mono text-[10px] uppercase tracking-[0.2em]">{label}</span>
         {activeInside && !open && (
-          <span className="dot ml-1.5 text-plasma animate-pulse-soft" />
+          <span className="dot ml-1.5 text-plasma" />
         )}
         <span className="ml-auto font-mono text-[10px] tabular-nums text-ink-faint/70">
           {items.length}
@@ -233,7 +233,7 @@ export function Sidebar() {
       <Link href="/" className="mb-3 flex items-center gap-3 px-2 pt-1">
         <span className="relative flex size-9 items-center justify-center rounded-xl border border-plasma/30 bg-plasma/10">
           <span className="font-display text-lg font-bold text-plasma text-glow">a</span>
-          <span className="absolute -right-0.5 -top-0.5 dot text-plasma animate-pulse-soft" />
+          <span className="absolute -right-0.5 -top-0.5 dot text-plasma" />
         </span>
         <span>
           <span className="block font-display text-base font-semibold tracking-[0.18em] text-ink">

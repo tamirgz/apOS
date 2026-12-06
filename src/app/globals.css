@@ -100,7 +100,9 @@ body {
     color-mix(in oklab, var(--color-plasma) 55%, transparent);
 }
 
-/* --- animated aurora background layers ----------------------------------- */
+/* --- aurora background layers ---------------------------------------------
+   Static on purpose: an endless animation here kept Chrome producing frames
+   nonstop (~20% renderer + ~25% GPU CPU for an idle window). */
 .bg-aurora {
   position: fixed;
   inset: -20%;
@@ -131,7 +133,6 @@ body {
       color-mix(in oklab, var(--color-flare) 8%, transparent) 0%,
       transparent 72%
     );
-  animation: aurora-drift 40s ease-in-out infinite alternate;
 }
 /* Light theme: soften the glows so they don't muddy a bright ground. */
 [data-theme="daybreak"] .bg-aurora {
@@ -154,17 +155,6 @@ body {
   );
 }
 
-@keyframes aurora-drift {
-  0% {
-    transform: translate3d(-2%, -1%, 0) rotate(0deg) scale(1);
-  }
-  50% {
-    transform: translate3d(2.5%, 2%, 0) rotate(2.2deg) scale(1.06);
-  }
-  100% {
-    transform: translate3d(-1.5%, 2.5%, 0) rotate(-1.6deg) scale(1.03);
-  }
-}
 
 /* starmap grid, faded out radially */
 .bg-grid {
@@ -629,7 +619,7 @@ body {
 
 /* Reduced motion: collapse CSS animations/transitions to near-instant.
    (AnimatedBg already bails on its canvas; framer-motion springs are inline
-   styles CSS can't reach — this covers the aurora drift, pulses, entrances.) */
+   styles CSS can't reach — this covers the pulses and entrances.) */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

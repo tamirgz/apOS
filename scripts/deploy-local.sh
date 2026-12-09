@@ -2,16 +2,24 @@
 #
 # apOS local CI + deploy.
 #
-# Run automatically by the pre-push hook (.githooks/pre-push) on every
-# `git push`, and runnable by hand any time: `./scripts/deploy-local.sh`.
+# Run by the git hooks (see docs/RUNTIME.md, "Shipping a change"), and by hand
+# any time: `./scripts/deploy-local.sh` (gate + deploy) or
+# `./scripts/deploy-local.sh --gate-only`.
 #
 #   GATE   (blocks the push if it fails): typecheck, build.
 #   DEPLOY (best-effort, never blocks):   migrate DB, restart worker + web,
 #                                         health-check — so the running app on
-#                                         this Mac matches what you just pushed.
+#                                         this Mac matches what you just shipped.
+#
+# --gate-only builds into .next-gate, never .next: the live web server serves
+# .next, and overwriting it under a running server breaks its pages.
 #
 set -o pipefail
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+# Append, never prepend: a caller's PATH wins (the hook test stubs launchctl/pnpm).
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+GATE_ONLY=0
+[ "${1:-}" = "--gate-only" ] && GATE_ONLY=1
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$ROOT" || exit 1
@@ -23,11 +31,23 @@ warn() { printf "\033[1;33m  ! %s\033[0m\n" "$*"; }
 die()  { printf "\n\033[1;31m✗ %s — push aborted\033[0m\n" "$*"; exit 1; }
 
 # ----------------------------- GATE (blocking) -----------------------------
+# A worktree needs its own node_modules: Turbopack refuses a node_modules
+# symlinked out of the project ("points out of the filesystem root").
+if [ -L node_modules ] || [ ! -d node_modules ]; then
+  die "this checkout has no node_modules of its own — run ./scripts/worktree-setup.sh"
+fi
+
 step "Typecheck"
 npx tsc --noEmit || die "typecheck failed"
 ok "types clean"
 
 step "Build"
+if [ "$GATE_ONLY" = 1 ]; then
+  AIOS_BUILD_DIR=.next-gate pnpm build || die "build failed"
+  ok "build succeeded (.next-gate)"
+  printf "\n\033[1;32m✓ Gate passed — nothing deployed (the live app is unchanged)\033[0m\n"
+  exit 0
+fi
 pnpm build || die "build failed"
 ok "build succeeded"
 

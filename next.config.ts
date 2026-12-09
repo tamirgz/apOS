@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The push gate builds into .next-gate (AIOS_BUILD_DIR) so checking a branch
+  // never overwrites the .next the live web server is serving.
+  distDir: process.env.AIOS_BUILD_DIR || ".next",
   experimental: {
     // Default is 1MB; project-file uploads go through a Server Action and are
     // capped at 20MB in files-actions.ts — raise the transport limit to match.

@@ -200,6 +200,39 @@ branches survive — they may hold the only copy of work you haven't taken). To
 sweep merged leftovers by hand: `git branch --merged main | grep aios/task- |
 xargs git branch -d`.
 
+## Shipping a change
+
+The **live checkout** is the folder the launchd services run (`com.aios.web`'s
+`WorkingDirectory`, normally `~/Projects/github/AIOS`). Only a change that lands
+there on `main` migrates the DB and restarts the services. The hooks live in
+`.githooks/` (`git config core.hooksPath .githooks`); `pnpm test:ship` tests them.
+
+| What you do | What runs |
+|---|---|
+| Push a **feature branch**, or push **from a worktree** | **Gate only**: typecheck + build into `.next-gate`. No migration, no restart; the live `.next` is untouched. A failed gate aborts the push. |
+| Push **`main` from the live checkout** (main checked out, pushed commit = `HEAD`, no uncommitted tracked edits) | **Gate + deploy**: typecheck, build, migrate, restart worker + web, health check. Otherwise it gates only and says why. |
+| **Merge a PR on GitHub**, then `git pull` on `main` in the live checkout | `.githooks/post-merge` builds, migrates and restarts. A failed build leaves the services on the previous build. |
+| Push that only **deletes** branches | Nothing. |
+
+Run it by hand any time: `./scripts/deploy-local.sh` (gate + deploy) or
+`./scripts/deploy-local.sh --gate-only`.
+
+**Worktrees.** Give each worktree its own `node_modules`: a symlink to the live
+checkout's makes `pnpm build` fail (Turbopack: *"Symlink [project]/node_modules
+is invalid, it points out of the filesystem root"*), and the gate refuses it.
+
+```bash
+git worktree add ~/.aios/worktrees/<name> -b <branch> main
+cd ~/.aios/worktrees/<name> && ./scripts/worktree-setup.sh   # pnpm install, ~30s
+```
+
+Prefer a worktree for feature work: when the live checkout itself sits on a
+feature branch, any service restart (even a crash respawn) runs that branch.
+
+**Opening the PR.** The token in `$GITHUB_TOKEN` can't create PRs ("Resource
+not accessible by personal access token"); `gh`'s own login can:
+`env -u GITHUB_TOKEN gh pr create ...`.
+
 ## Operations
 
 ```bash

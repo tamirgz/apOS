@@ -1,6 +1,7 @@
 /**
  * Commit ↔ work-item linking. Scans the main line of each attached repo's
- * read-only cache clone for identifiers like ETHOS-12 in commit messages:
+ * read-only cache clone for identifiers like ETHOS-12 in commit messages
+ * (merge commits included):
  *   - any mention            → a "commit" link on the item
  *   - "fixes / closes / resolves ETHOS-12" → the item is closed (done), as of
  *     the commit's date — so a merged PR whose title or body says it closes
@@ -70,10 +71,15 @@ export function parseLog(out: string): Commit[] {
 // Never let git block on a credential prompt in the non-interactive worker.
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
 
-async function gitLog(dir: string, range: string[]): Promise<Commit[]> {
+/**
+ * Merge commits are read too: a "Merge branch …" commit whose message says
+ * "Closes DOM-15" is how a non-squash merge finishes its items (Domainize's
+ * 113560f closed nothing while merges were skipped).
+ */
+export async function gitLog(dir: string, range: string[]): Promise<Commit[]> {
   const { stdout } = await exec(
     "git",
-    ["-C", dir, "log", "--no-merges", `--format=%H${SEP_FIELD}%an${SEP_FIELD}%cI${SEP_FIELD}%s${SEP_FIELD}%b${SEP_REC}`, ...range],
+    ["-C", dir, "log", `--format=%H${SEP_FIELD}%an${SEP_FIELD}%cI${SEP_FIELD}%s${SEP_FIELD}%b${SEP_REC}`, ...range],
     { maxBuffer: 32 * 1024 * 1024 },
   );
   return parseLog(stdout);

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#
+# apOS deploy after a pull — runs after every `git pull` / `git merge`.
+#
+# A PR merged on GitHub reaches this Mac when you pull it into main. If that
+# happens in the live checkout (the one the services run) with main checked
+# out, build, migrate and restart, exactly as a push of main would. Anywhere
+# else — another branch, a worktree — do nothing.
+#
+# A failed build leaves the running services alone (it can't undo the pull);
+# fix it and run ./scripts/deploy-local.sh.
+#
+ROOT="$(git rev-parse --show-toplevel)" || exit 0
+# shellcheck source=../scripts/ship-lib.sh
+. "$ROOT/scripts/ship-lib.sh"
+
+[ "$(git symbolic-ref --quiet --short HEAD)" = "main" ] || exit 0
+aios_is_live_checkout || exit 0
+
+"$ROOT/scripts/deploy-local.sh" || {
+  printf '\033[1;31m✗ post-merge deploy failed — the services still run the previous build. Fix, then ./scripts/deploy-local.sh\033[0m\n'
+}
+exit 0

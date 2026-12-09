@@ -18,7 +18,8 @@
     "test:approvals": "tsx --env-file=.env.local scripts/test-approvals.mts",
     "test:timebox": "tsx --env-file=.env.local scripts/test-timebox-sync.mts",
     "test:draft": "tsx scripts/test-draft-day.mts",
-    "test:ship": "bash scripts/test-ship-hooks.sh"
+    "test:ship": "bash scripts/test-ship-hooks.sh",
+    "test:commits": "tsx scripts/test-commit-log.mts"
   },
   "dependencies": {
     "3d-force-graph": "^1.80.0",

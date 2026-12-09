@@ -9,6 +9,19 @@ import { randomUUID } from "node:crypto";
 import type { AiToolContext, AiToolDef } from "@/core/modules/types.server";
 import { stabilizeRefs } from "./refs";
 
+/**
+ * An error's text for a tool caller, with its cause: a Drizzle "Failed query"
+ * carries the Postgres reason (code + message — a timeout, a dropped
+ * connection…) only in `cause`, so `message` alone hides why it failed.
+ */
+export function describeError(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const c = e.cause as { code?: unknown; message?: unknown } | undefined;
+  if (!c || typeof c !== "object") return e.message;
+  const why = [c.code, c.message].filter((x) => typeof x === "string" && x).join(" ");
+  return why && !e.message.includes(why) ? `${e.message} — cause: ${why}` : e.message;
+}
+
 /** Who a parked call is credited to on the approval card. */
 export interface ApprovalOrigin {
   agentId: string;

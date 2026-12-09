@@ -10,7 +10,7 @@
  * an attempt, so the worker has nothing to execute).
  */
 import assert from "node:assert/strict";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import { db } from "@/core/db/client";
 import { docHistory, putDoc } from "@/modules/projects/docs";
 import { features, projectDecisions, projects, type ProjectDoc } from "@/modules/projects/schema";
@@ -711,6 +711,14 @@ try {
       await B.close();
     }
   });
+  await check("a tool error carries its driver cause", async () => {
+    const { describeError } = await import("@/core/ai/invoke-tool");
+    const pg = Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
+    const e = new Error("Failed query: select 1\nparams: ", { cause: pg });
+    assert.equal(describeError(e), "Failed query: select 1\nparams:  — cause: 57014 canceling statement due to statement timeout");
+    assert.equal(describeError(new Error("plain")), "plain");
+    assert.equal(describeError("str"), "str");
+  });
   await check("apos CLI: comment, docs with conflicts, decisions — one line out, exit codes", async () => {
     const { spawnSync } = await import("node:child_process");
     const { mkdtempSync, writeFileSync } = await import("node:fs");
@@ -757,6 +765,42 @@ try {
     assert.match(bad.err, /^usage: expectedVersion takes a number/);
     assert.equal(cli(["tasks.comment", "ref=ZZCLI-9999", "body=x"]).code, 1, "an unknown item is an error");
     assert.equal(cli(["memory.update"]).code, 2, "only the work-tracker surface");
+
+    // A session ref (t1, m2…) dies with the CLI process, so list output leads with
+    // the lasting identifier and carries no ref.
+    await check("apos CLI: output leads with KEY-N, no session refs", async () => {
+    const listed = cli(["tasks.list", "project=ZZCLI"]);
+    assert.equal(listed.code, 0, listed.err);
+    const rows = JSON.parse(listed.out) as Record<string, unknown>[];
+    assert.ok(rows.length >= 1);
+    for (const r of rows) {
+      assert.equal(Object.keys(r)[0], "identifier", "each row leads with its KEY-N");
+      assert.ok(!("ref" in r), "no session ref in CLI output");
+    }
+    const one = JSON.parse(cli(["tasks.get", `ref=${item.identifier}`]).out) as Record<string, unknown>;
+    assert.deepEqual([Object.keys(one)[0], "ref" in one], ["identifier", false], "tasks.get too");
+    });
+
+    await check("apos CLI: body=@<non-regular file> is refused", async () => {
+    // body=@<pipe> would block on a FIFO with no writer (or post an empty body).
+    const fifo = join(dir, "zz.fifo");
+    spawnSync("mkfifo", [fifo]);
+    const piped = spawnSync(join(process.cwd(), "scripts/apos.sh"), ["tasks.comment", `ref=${item.identifier}`, "body=@zz.fifo"], { cwd: dir, encoding: "utf8", timeout: 20_000, env: { ...process.env, APOS_ACTOR: "zz-cli" } });
+    assert.equal(piped.status, 2, `a non-regular file is a usage error (status ${piped.status}, signal ${piped.signal})`);
+    assert.match(piped.stderr, /^usage: body: zz\.fifo is not a regular file/);
+    });
+
+    await check("tasks.create with no project and no focus is refused", async () => {
+    // No project and none focused: refuse rather than file an unfiled item.
+    const unfiled = cli(["tasks.create", "title=ZZ cli unfiled"]);
+    assert.deepEqual([unfiled.code, unfiled.out], [1, ""], "no project → refused");
+    assert.match(unfiled.err, /^error: .*project/i);
+    assert.equal((await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.title, "ZZ cli unfiled"))).length, 0, "nothing was created");
+    assert.equal(cli(["tasks.create", "title=ZZ cli filed", "project=ZZCLI"]).code, 0, "with a project it still creates");
+    const child = cli(["tasks.create", "title=ZZ cli child", `parent=${item.identifier}`]);
+    assert.equal(child.code, 0, `a parent still files it: ${child.err}`);
+    assert.match(JSON.parse(child.out).created.identifier, /^ZZCLI-\d+$/, "under the parent's project");
+    });
   });
 } finally {
   // teardown
@@ -779,6 +823,7 @@ try {
   await db.execute(sql`delete from approvals where agent_name like 'MCP zz-test%'`);
   await db.execute(sql`delete from notifications where source like 'agent:MCP zz-test%'`);
   if (wbIds.length) await db.delete(workbenchTasks).where(inArray(workbenchTasks.id, wbIds));
+  for (const t of await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.title, "ZZ cli unfiled"), isNull(tasks.projectRef)))) await deleteWorkItem(db, t.id);
   const left = await db.select({ id: tasks.id }).from(tasks).where(like(tasks.title, "ZZ %"));
   const orphanLinks = await db.execute(sql`select count(*)::int n from task_links l left join tasks t on t.id = l.task_id where t.id is null`);
   console.log(`teardown: ${left.length} ZZ items left, ${(orphanLinks[0] as { n: number }).n} orphan links`);

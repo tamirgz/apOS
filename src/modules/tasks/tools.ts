@@ -294,7 +294,7 @@ export const taskTools: AiToolDef[] = [
   {
     name: "tasks.create",
     description:
-      "Create a work item. Files under the named project (or the project you are focused on). Returns its identifier (e.g. ETHOS-12).",
+      "Create a work item. Files under the named project (or the project you are focused on, or its parent's / module's); with none of those it is refused. Returns its identifier (e.g. ETHOS-12).",
     input: z.object({
       title: z.string().min(1).describe("Short imperative title"),
       notes: z.string().optional().describe("Extra details (markdown)"),
@@ -308,7 +308,7 @@ export const taskTools: AiToolDef[] = [
       project: z
         .string()
         .optional()
-        .describe("Project/area NAME or key (validated) — never a raw id. Omit to use the focused project."),
+        .describe("Project/area NAME or key (validated) — never a raw id. Omit to use the focused project; required when none is focused."),
       feature: z.string().optional().describe("Module (feature) NAME within that project, or its ref from modules.list ('m2')"),
       cycle: z.string().optional().describe("Cycle NAME, its ref from cycles.list ('c1'), or 'current'"),
       parent: z.string().optional().describe("Parent item (ref like 't3' or identifier like 'ETHOS-4') to make this a sub-item"),
@@ -341,6 +341,9 @@ export const taskTools: AiToolDef[] = [
         if ("error" in t) return t;
         parentId = t.id;
       }
+      // An unfiled item is invisible to every project's lists; it has only ever
+      // been a caller that forgot `project`. A parent or module still files it.
+      if (!p && !parentId && !featureRef) return { error: "No project: pass project (its NAME or key — projects.list lists them)." };
       const item = await createWorkItem(
         ctx.db,
         {
@@ -616,7 +619,12 @@ export const taskTools: AiToolDef[] = [
       acceptance: ACCEPTANCE.describe("Replaces the acceptance criteria (see tasks.create)"),
       dueAt: z.string().optional().describe("ISO 8601; empty string clears it"),
       startAt: z.string().optional().describe("ISO 8601; empty string clears it"),
-      project: z.string().optional().describe("Project NAME or key to move it to; empty string unfiles"),
+      project: z
+        .string()
+        .optional()
+        .describe(
+          "MOVES the item to this project (NAME or key) — it is not a filter; omit it to leave the item where it is. Moving gives the item the new project's next identifier. Empty string unfiles it.",
+        ),
       feature: z.string().optional().describe("Module (feature) NAME in its project or 'm2'; empty string detaches"),
       cycle: z.string().optional().describe("Cycle NAME, 'c1' or 'current'; empty string takes it out of its cycle"),
       parent: z.string().optional().describe("Parent item ('t3' / 'ETHOS-4') to nest it under; empty string makes it top-level"),

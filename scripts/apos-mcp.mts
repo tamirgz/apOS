@@ -32,7 +32,7 @@ process.env.AIOS_PG_POOL_MAX ??= "2";
 const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
 const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
 const { getAllTools } = await import("@/core/ai/tool-registry");
-const { invokeTool } = await import("@/core/ai/invoke-tool");
+const { invokeTool, describeError } = await import("@/core/ai/invoke-tool");
 const { randomUUID } = await import("node:crypto");
 const { EXPOSED, actorFor } = await import("@/core/ai/tool-surface");
 const { toWireName } = await import("@/core/ai/provider");
@@ -111,7 +111,7 @@ for (const t of tools) {
         const isError = !!out && typeof out === "object" && "error" in out;
         return { content: [{ type: "text" as const, text: JSON.stringify(out, null, 1) }], isError };
       } catch (e) {
-        return { content: [{ type: "text" as const, text: `error: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
+        return { content: [{ type: "text" as const, text: `error: ${describeError(e)}` }], isError: true };
       }
     },
   );

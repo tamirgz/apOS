@@ -9,7 +9,8 @@
  *   scripts/apos.sh <tool> [field=value ...] [--json]
  *
  *   field=value    a string, or a number / boolean / list when the tool's field is one
- *   field=@path    the file's contents, verbatim (no trimming, newlines kept)
+ *   field=@path    a regular file's contents, verbatim (no trimming, newlines kept);
+ *                  a pipe or device is refused — use field=@- for piped input
  *   field=@-       stdin, verbatim (at most one field)
  *   field=@@text   a literal string that starts with "@"
  *   field:=json    a raw JSON value
@@ -22,7 +23,9 @@
  *   tasks.comment → the comment id; docs.put / docs.patchSection → the new
  *   version; decisions.record → "D<n>" (also when `source` was already
  *   recorded); any other tool → its result as one line of JSON.
- *   --json prints the whole result as JSON instead.
+ *   --json prints the whole result as JSON instead. JSON output carries no
+ *   session refs (t1, m2…: they die with the run) and leads each work item
+ *   with its lasting identifier (KEY-N).
  * Failure: nothing on stdout, one line "<kind>: <reason>" on stderr —
  *   1 error     the tool refused (unknown item or project, invalid body…)
  *   2 usage     unknown tool or field, a value that doesn't fit the field
@@ -39,7 +42,7 @@
 const stray = process.env.APOS_DEBUG === "1" ? (...a: unknown[]) => process.stderr.write(`${a.join(" ")}\n`) : () => {};
 console.log = console.info = console.debug = console.warn = console.error = stray;
 
-const { readFileSync } = await import("node:fs");
+const { readFileSync, statSync } = await import("node:fs");
 const { randomUUID } = await import("node:crypto");
 const { EXPOSED, actorFor } = await import("@/core/ai/tool-surface");
 type ZodObject = import("zod").ZodObject<import("zod").ZodRawShape>;
@@ -114,15 +117,40 @@ function parseArgs(argv: string[], shape: Record<string, ZodType>) {
       text = readFileSync(0, "utf8");
     } else if (v.startsWith("@@")) text = v.slice(1);
     else if (v.startsWith("@")) {
+      const path = v.slice(1);
+      let isFile: boolean;
       try {
-        text = readFileSync(v.slice(1), "utf8");
+        isFile = statSync(path).isFile();
       } catch (e) {
-        throw new Error(`${field}: can't read ${v.slice(1)} (${(e as NodeJS.ErrnoException).code ?? e})`);
+        throw new Error(`${field}: can't read ${path} (${(e as NodeJS.ErrnoException).code ?? e})`);
+      }
+      // A pipe or device would block with no writer, or read as an empty body.
+      if (!isFile) throw new Error(`${field}: ${path} is not a regular file (pipe content in with ${field}=@-)`);
+      try {
+        text = readFileSync(path, "utf8");
+      } catch (e) {
+        throw new Error(`${field}: can't read ${path} (${(e as NodeJS.ErrnoException).code ?? e})`);
       }
     }
     out[field] = coerce(field, text, shape[field]);
   }
   return out;
+}
+
+/**
+ * A session ref (t1, m2, ms1…) names a row only inside the call that listed it,
+ * and every CLI run is its own session — so drop them, and put the lasting
+ * identifier (KEY-N) first where the row has one. Decision refs (D1) are
+ * lasting and stay.
+ */
+function lasting(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(lasting);
+  if (!v || typeof v !== "object" || v instanceof Date) return v;
+  const o = v as Record<string, unknown>;
+  const entries = Object.entries(o)
+    .filter(([k, x]) => !(k === "ref" && typeof x === "string" && /^[a-z]{1,2}\d+$/.test(x)))
+    .map(([k, x]) => [k, lasting(x)] as const);
+  return Object.fromEntries("identifier" in o ? [["identifier", o.identifier], ...entries.filter(([k]) => k !== "identifier")] : entries);
 }
 
 /** The one line a script reads for this tool's success. */
@@ -147,7 +175,7 @@ if (!toolName || toolName === "--help" || toolName === "-h") {
 const tool = tools.find((t) => t.name === toolName);
 if (!tool) await finish("usage", `unknown tool "${toolName}" (scripts/apos.sh --help lists them)`);
 
-const { invokeTool } = await import("@/core/ai/invoke-tool");
+const { invokeTool, describeError } = await import("@/core/ai/invoke-tool");
 const { db, sql } = await import("@/core/db/client");
 sqlEnd = () => sql.end({ timeout: 2 });
 
@@ -175,9 +203,10 @@ try {
     approvalOrigin: { agentId: sessionId, runId: sessionId, agentName: `CLI ${actor}` },
   });
 } catch (e) {
-  await finish("error", oneLine(e instanceof Error ? e.message : String(e)));
+  await finish("error", oneLine(describeError(e)));
 }
 
+out = lasting(out);
 const r = (out ?? {}) as Record<string, unknown>;
 if (r.pending_approval) await finish("pending", String(r.pending_approval));
 if (r.error === "conflict") await finish("conflict", oneLine(String(r.message ?? "the version you passed is stale; nothing was written")));

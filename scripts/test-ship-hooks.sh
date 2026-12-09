@@ -37,6 +37,14 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
 pass=0; fail=0
+# Git runs a hook only if it is executable — and a checkout takes the mode git
+# tracks, not the copy's. (The post-merge hook first shipped as 100644 and was
+# silently ignored on the first real pull.)
+if git -C "$SRC" rev-parse -q --git-dir >/dev/null 2>&1; then
+  bad=$(git -C "$SRC" ls-files -s .githooks scripts/deploy-local.sh scripts/worktree-setup.sh | awk '$1 != "100755" {print $4}')
+  if [ -n "$bad" ]; then echo "✗ not tracked as executable (git would skip/refuse them): $bad"; exit 1; fi
+  echo "  ✓ hooks and ship scripts are tracked executable"
+fi
 check() { # check <name> <expect: yes|no> <pattern>
   if grep -q -- "$3" "$LOG"; then got=yes; else got=no; fi
   if [ "$got" = "$2" ]; then pass=$((pass + 1)); printf '  ✓ %s\n' "$1"

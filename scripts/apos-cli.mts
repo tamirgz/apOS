@@ -42,6 +42,11 @@
 const stray = process.env.APOS_DEBUG === "1" ? (...a: unknown[]) => process.stderr.write(`${a.join(" ")}\n`) : () => {};
 console.log = console.info = console.debug = console.warn = console.error = stray;
 
+// One call per process: 2 connections are plenty. Set, not defaulted — the
+// launcher's --env-file=.env.local loads the web server's pool size (6), and
+// every connection counts against the pooler's 40 shared slots.
+process.env.AIOS_PG_POOL_MAX = process.env.AIOS_CLI_PG_POOL_MAX || "2";
+
 const { readFileSync, statSync } = await import("node:fs");
 const { randomUUID } = await import("node:crypto");
 const { EXPOSED, actorFor } = await import("@/core/ai/tool-surface");

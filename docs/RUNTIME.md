@@ -47,7 +47,12 @@ host (macOS, Apple Silicon)
   `WorkingDirectory` = this repo, `HOME=$HOME` (your home dir), minimal `PATH`
   (`/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`). Logs at
   `~/Library/Logs/aios-{web,worker}.log`.
-- `web-launch.sh` rebuilds `.next` only when `src/`, `next.config.ts`,
+- The web server serves one of two build folders, `.next-a` or `.next-b`, named
+  in `.aios-live-dist`. Every build goes into the other one and becomes live
+  only once it finishes, so a build never overwrites files a running server
+  reads (that broke pages mid-deploy with `ChunkLoadError … Cannot find module
+  .next/server/chunks/…`). The container image and `pnpm dev` still use `.next`.
+- `web-launch.sh` rebuilds only when `src/`, `next.config.ts`,
   `package.json`, or the lockfile changed since the last build, then serves — so
   a restart always runs the latest **working-tree** code (this is a production
   build, **no HMR**; code changes need a `kickstart`).
@@ -209,7 +214,7 @@ there on `main` migrates the DB and restarts the services. The hooks live in
 
 | What you do | What runs |
 |---|---|
-| Push a **feature branch**, or push **from a worktree** | **Gate only**: typecheck + build into `.next-gate`. No migration, no restart; the live `.next` is untouched. A failed gate aborts the push. |
+| Push a **feature branch**, or push **from a worktree** | **Gate only**: typecheck + build into `.next-gate`. No migration, no restart; the live build is untouched. A failed gate aborts the push. |
 | Push **`main` from the live checkout** (main checked out, pushed commit = `HEAD`, no uncommitted tracked edits) | **Gate + deploy**: typecheck, build, migrate, restart worker + web, health check. Otherwise it gates only and says why. |
 | **Merge a PR on GitHub**, then `git pull` on `main` in the live checkout | `.githooks/post-merge` builds, migrates and restarts. A failed build leaves the services on the previous build. |
 | Push that only **deletes** branches | Nothing. |

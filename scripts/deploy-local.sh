@@ -11,8 +11,9 @@
 #                                         health-check — so the running app on
 #                                         this Mac matches what you just shipped.
 #
-# --gate-only builds into .next-gate, never .next: the live web server serves
-# .next, and overwriting it under a running server breaks its pages.
+# Neither mode builds into the folder the live web server serves: --gate-only
+# builds into .next-gate; a deploy builds into the spare slot (.next-a/.next-b,
+# see ship-lib.sh) and makes it live only after the build succeeds.
 #
 set -o pipefail
 # Append, never prepend: a caller's PATH wins (the hook test stubs launchctl/pnpm).
@@ -24,6 +25,8 @@ GATE_ONLY=0
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$ROOT" || exit 1
 UID_NUM="$(id -u)"
+# shellcheck source=ship-lib.sh
+. "$ROOT/scripts/ship-lib.sh"
 
 step() { printf "\n\033[1;36m▸ %s\033[0m\n" "$*"; }
 ok()   { printf "\033[1;32m  ✓ %s\033[0m\n" "$*"; }
@@ -48,8 +51,10 @@ if [ "$GATE_ONLY" = 1 ]; then
   printf "\n\033[1;32m✓ Gate passed — nothing deployed (the live app is unchanged)\033[0m\n"
   exit 0
 fi
-pnpm build || die "build failed"
-ok "build succeeded"
+SLOT="$(aios_spare_dist)"
+AIOS_BUILD_DIR="$SLOT" pnpm build || die "build failed (the live build is unchanged)"
+aios_set_live_dist "$SLOT" || die "build left no $SLOT/BUILD_ID (the live build is unchanged)"
+ok "build succeeded ($SLOT is live from the next web start)"
 
 # --------------------------- DEPLOY (best-effort) --------------------------
 step "Apply DB migrations"

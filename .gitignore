@@ -16,6 +16,9 @@
 # next.js
 /.next/
 /.next-gate/
+/.next-a/
+/.next-b/
+/.aios-live-dist
 /out/
 
 # production

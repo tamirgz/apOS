@@ -3,28 +3,40 @@
 # launchd entrypoint for the apOS web app (com.aios.web).
 #
 # Rebuilds only when the source changed since the last build, then serves — so
-# a boot or restart always runs the latest code without a stale .next, while a
+# a boot or restart always runs the latest code without a stale build, while a
 # crash-respawn (KeepAlive) stays fast because nothing needs rebuilding.
+#
+# It serves the live build slot (.aios-live-dist, see ship-lib.sh) and rebuilds
+# into the spare one: a next-server that ignored the restart's SIGTERM can still
+# be serving the live slot while this builds.
 #
 set -o pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 # Repo root: prefer AIOS_DIR (set by the launchd plist), else derive from this
 # script's own location (scripts/ → repo root) — no hardcoded path.
 cd "${AIOS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)}" || exit 1
+# shellcheck source=ship-lib.sh
+. scripts/ship-lib.sh
 
+dist="$(aios_live_dist)"
 need_build=0
-if [ ! -f .next/BUILD_ID ]; then
+if [ ! -f "$dist/BUILD_ID" ]; then
   need_build=1
-elif find src next.config.ts package.json pnpm-lock.yaml -newer .next/BUILD_ID -print -quit 2>/dev/null | grep -q .; then
+elif find src next.config.ts package.json pnpm-lock.yaml -newer "$dist/BUILD_ID" -print -quit 2>/dev/null | grep -q .; then
   need_build=1
 fi
 
 if [ "$need_build" = "1" ]; then
-  echo "[web-launch] source newer than build → rebuilding…"
-  pnpm build || { echo "[web-launch] build FAILED — not starting"; exit 1; }
+  slot="$(aios_spare_dist)"
+  echo "[web-launch] source newer than $dist → rebuilding into $slot…"
+  AIOS_BUILD_DIR="$slot" pnpm build || { echo "[web-launch] build FAILED — not starting"; exit 1; }
+  aios_set_live_dist "$slot" || { echo "[web-launch] build left no $slot/BUILD_ID — not starting"; exit 1; }
+  dist="$slot"
 else
-  echo "[web-launch] build up to date → starting"
+  echo "[web-launch] $dist up to date → starting"
 fi
+# next.config.ts reads the build folder from AIOS_BUILD_DIR.
+export AIOS_BUILD_DIR="$dist"
 
 # A restart can leave the previous next-server behind, re-parented to launchd
 # (ppid 1) and holding ~300 MB without serving. Stop any such orphan that runs

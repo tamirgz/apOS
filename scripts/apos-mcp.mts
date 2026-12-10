@@ -19,15 +19,24 @@
 // any app module loads (dynamic imports below, so this runs first).
 console.log = console.info = console.debug = (...a: unknown[]) => console.error(...a);
 
-// Database connections. Every MCP client starts its own server process, and
-// each used to open up to 10 connections on the session-mode pooler, whose 40
-// slots the web server and worker already share: a fresh process then waited
-// 1–3 s per TLS connect, or got "max clients reached", and a caller with a 20 s
-// budget (the ETHOS gate) gave up. 2 connections per process are plenty.
+// Database connections. Every MCP client starts its own server process — one
+// per open Claude session — and they share the session-mode pooler's 40 slots
+// with the web server and worker. A dozen sessions holding connections filled
+// it: a fresh process waited 1–3 s per TLS connect or got "max clients
+// reached" (a caller with a 20 s budget, the ETHOS gate, gave up), and the web
+// server's pages failed with EMAXCONNSESSION. So each process opens at most 3
+// (not 2: two parallel tool calls that each hold a transaction and query
+// outside it must not wait on each other), and an idle one — most of them,
+// most of the time — closes them after 30 s instead of holding them 10 min.
+// Set, not defaulted: the launcher's --env-file=.env.local has already loaded
+// the web server's AIOS_PG_POOL_MAX, so the old `??= "2"` never applied and
+// every MCP process could open 6. AIOS_MCP_PG_POOL_MAX /
+// AIOS_MCP_PG_IDLE_TIMEOUT override.
 // Stay on the SESSION pooler: on Supabase's transaction pooler (port 6543) a
 // few concurrent tool calls hang with no answer at all (5 parallel tasks.get
 // from the ETHOS dispatch guard never returned, 2026-11-24).
-process.env.AIOS_PG_POOL_MAX ??= "2";
+process.env.AIOS_PG_POOL_MAX = process.env.AIOS_MCP_PG_POOL_MAX || "3";
+process.env.AIOS_PG_IDLE_TIMEOUT = process.env.AIOS_MCP_PG_IDLE_TIMEOUT || "30";
 
 const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
 const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");

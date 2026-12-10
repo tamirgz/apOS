@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // The push gate builds into .next-gate (AIOS_BUILD_DIR) so checking a branch
-  // never overwrites the .next the live web server is serving.
+  // Build folder (AIOS_BUILD_DIR): the push gate builds into .next-gate, and a
+  // deploy alternates .next-a/.next-b (scripts/ship-lib.sh), so no build ever
+  // overwrites the folder the live web server is serving. Unset → .next.
   distDir: process.env.AIOS_BUILD_DIR || ".next",
   experimental: {
     // Default is 1MB; project-file uploads go through a Server Action and are

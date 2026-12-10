@@ -9,7 +9,9 @@
 # Builds a throwaway remote + "live" clone (the services' checkout, named by
 # AIOS_LIVE_DIR) + a worktree, installs the hooks under test there, then:
 #   1 feature branch pushed from the live checkout → gate only, no restart
-#   2 main pushed from the live checkout           → gate + restart
+#   2 main pushed from the live checkout           → gate + restart, building
+#     into the spare slot (.next-a/.next-b) and making it live; a failed build
+#     leaves the live slot as it was
 #   3 main pushed from the live checkout while on another branch → no restart
 #   4 main pushed from a worktree                  → gate only, no restart
 #   5 tracked edits left uncommitted, main pushed  → no restart
@@ -32,6 +34,15 @@ exit 0
 EOF
   chmod +x "$STUBS/$c"
 done
+# pnpm also leaves a BUILD_ID in the dist dir a build targets, as the real
+# build does — unless FAIL_BUILD is set.
+cat >"$STUBS/pnpm" <<EOF
+#!/bin/sh
+echo "pnpm \$* [dist=\${AIOS_BUILD_DIR:-.next}] [cwd=\$(pwd -P)]" >>"$LOG"
+[ "\$1" = build ] || exit 0
+[ -n "\${FAIL_BUILD:-}" ] && exit 1
+mkdir -p "\${AIOS_BUILD_DIR:-.next}" && date >"\${AIOS_BUILD_DIR:-.next}/BUILD_ID"
+EOF
 export PATH="$STUBS:/usr/bin:/bin:/usr/sbin:/sbin"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -55,6 +66,11 @@ empty() {
   else fail=$((fail + 1)); printf '  ✗ %s (ran:)\n' "$1"; sed 's/^/      /' "$LOG"; fi
 }
 reset() { : >"$LOG"; }
+live_dist() { # live_dist <name> <expected marker content>
+  got="$(cat "$LIVE/.aios-live-dist" 2>/dev/null)"
+  if [ "$got" = "$2" ]; then pass=$((pass + 1)); printf '  ✓ %s\n' "$1"
+  else fail=$((fail + 1)); printf '  ✗ %s (live dist "%s", wanted "%s")\n' "$1" "$got" "$2"; fi
+}
 commit() { echo "$RANDOM" >>"$1/f.txt"; git -C "$1" add f.txt && git -C "$1" commit -qm "c$RANDOM"; }
 
 git init -q --bare -b main "$T/remote.git"
@@ -84,9 +100,16 @@ check "1 feature push restarts nothing" no "^launchctl"
 
 reset; git -C "$LIVE" checkout -q main; commit "$LIVE"
 git -C "$LIVE" push -q origin main >/dev/null 2>&1
-check "2 main push from the live checkout builds .next" yes "^pnpm build .*dist=.next\]"
+check "2 main push from the live checkout builds a spare slot, not .next" yes "^pnpm build .*dist=.next-a\]"
+live_dist "2 ...and makes it live after the build" .next-a
 check "2 main push from the live checkout restarts web" yes "^launchctl kickstart -k gui/.*/com.aios.web"
 check "2 main push from the live checkout restarts worker" yes "^launchctl kickstart -k gui/.*/com.aios.worker"
+reset; commit "$LIVE"; git -C "$LIVE" push -q origin main >/dev/null 2>&1
+check "2 the next deploy builds the other slot (never the live one)" yes "^pnpm build .*dist=.next-b\]"
+live_dist "2 ...and flips to it" .next-b
+reset; commit "$LIVE"; FAIL_BUILD=1 git -C "$LIVE" push -q origin main >/dev/null 2>&1
+check "2 a failed build restarts nothing" no "^launchctl"
+live_dist "2 ...and leaves the live slot as it was" .next-b
 
 reset; commit "$LIVE"; git -C "$LIVE" checkout -q feat
 git -C "$LIVE" push -q origin main >/dev/null 2>&1

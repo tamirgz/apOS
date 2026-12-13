@@ -9,7 +9,9 @@ import { externalReports } from "./schema";
 
 export const REPORTS_DIR_KEY = "external_reports_dir";
 const DEFAULT_REPORTS_DIR = join(homedir(), "AIOS", "agent-reports");
-const CLAUDE_JOBS_DIR = join(homedir(), ".claude", "jobs");
+// Overridable so a test can point the scan at a scratch folder.
+const claudeJobsDir = () =>
+  process.env.AIOS_CLAUDE_JOBS_DIR || join(homedir(), ".claude", "jobs");
 const MAX_BODY = 30_000;
 
 export async function getReportsDir(): Promise<string> {
@@ -80,23 +82,54 @@ async function scanDropbox(log: (m: string) => void): Promise<number> {
   return fresh;
 }
 
-/** Intake 2 — Claude Desktop background jobs (~/.claude/jobs/<id>/state.json). */
+/**
+ * A job's `output`/`detail` as readable text. Claude Desktop writes a string
+ * most of the time, but a session waiting on a question writes an object
+ * (`{ questions: [{ question, … }] }`) — String() of that is "[object Object]".
+ */
+export function jobText(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v === "string") return v.trim() || null;
+  if (typeof v !== "object") return String(v);
+  const o = v as Record<string, unknown>;
+  if (Array.isArray(o.questions)) {
+    const qs = o.questions
+      .map((q) => (q && typeof q === "object" ? (q as { question?: unknown }).question : q))
+      .filter((q): q is string => typeof q === "string" && q.trim() !== "");
+    if (qs.length) return qs.join("\n\n");
+  }
+  for (const k of ["text", "message", "summary", "detail"]) {
+    if (typeof o[k] === "string" && (o[k] as string).trim()) return o[k] as string;
+  }
+  return JSON.stringify(v, null, 2);
+}
+
+/**
+ * Intake 2 — Claude Desktop background jobs (~/.claude/jobs/<id>/state.json).
+ *
+ * Ingested into the Agents page's external-reports list only — never into the
+ * notification bell. These are the user's own interactive coding sessions:
+ * their state.json flips every time a session stops, waits on a question or
+ * hits a usage limit, which raised ~100 bell items a day of development noise
+ * ("You've hit your weekly limit", "stopped", "[object Object]").
+ */
 async function scanClaudeJobs(log: (m: string) => void): Promise<number> {
   let fresh = 0;
   let entries: string[] = [];
+  const dir = claudeJobsDir();
   try {
-    entries = await readdir(CLAUDE_JOBS_DIR);
+    entries = await readdir(dir);
   } catch {
     return 0; // no jobs dir — nothing to do
   }
   for (const entry of entries) {
-    const stateFile = join(CLAUDE_JOBS_DIR, entry, "state.json");
+    const stateFile = join(dir, entry, "state.json");
     let state: {
       name?: string;
       intent?: string;
       state?: string;
-      detail?: string;
-      output?: string | null;
+      detail?: unknown;
+      output?: unknown;
       updatedAt?: string;
     };
     try {
@@ -104,27 +137,18 @@ async function scanClaudeJobs(log: (m: string) => void): Promise<number> {
     } catch {
       continue;
     }
-    // Only finished jobs with something to show.
-    const body = state.output ?? (state.state === "working" ? null : state.detail);
+    // Only settled jobs with something to show.
+    const body =
+      jobText(state.output) ?? (state.state === "working" ? null : jobText(state.detail));
     if (!body) continue;
     const isNew = await upsertReport({
       source: `claude-job:${entry}`,
       kind: "claude-job",
       title: (state.name ?? state.intent ?? entry).slice(0, 150),
-      body: String(body).slice(0, MAX_BODY),
+      body: body.slice(0, MAX_BODY),
       reportedAt: state.updatedAt ? new Date(state.updatedAt) : new Date(),
     });
-    if (isNew) {
-      fresh++;
-      const { notify } = await import("@/core/notify");
-      await notify({
-        title: `Claude Desktop job: ${state.name ?? entry}`,
-        body: String(body).slice(0, 300),
-        level: "info",
-        source: "external:claude-desktop",
-        href: "/m/agents",
-      });
-    }
+    if (isNew) fresh++;
   }
   return fresh;
 }

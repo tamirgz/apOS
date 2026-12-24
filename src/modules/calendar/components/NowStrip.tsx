@@ -46,7 +46,7 @@ const inMin = (ms: number) => (ms < 60 * MIN ? `in ${Math.max(1, Math.round(ms /
 const BTN =
   "whitespace-nowrap rounded-lg border border-white/12 px-3 py-1.5 text-xs text-ink-dim transition hover:border-white/25 hover:text-ink disabled:opacity-50";
 const BTN_PRI =
-  "whitespace-nowrap rounded-lg border border-plasma bg-plasma px-3 py-1.5 text-xs font-medium text-void transition hover:brightness-110";
+  "btn-primary whitespace-nowrap rounded-lg border border-plasma bg-plasma px-3 py-1.5 text-xs font-medium text-void transition hover:brightness-110";
 const LBL = "font-mono text-[10px] uppercase tracking-[0.3em]";
 
 function Join({ url }: { url: string }) {
@@ -123,7 +123,7 @@ export function NowStrip({
           now · {cur.label}
           {cur.endMode && ` · ${cur.endMode} end`}
         </p>
-        <h2 dir="auto" className="mt-1.5 mb-0.5 truncate font-display text-[21px] font-semibold text-ink">
+        <h2 dir="auto" className="hero-title mt-1.5 mb-0.5 truncate font-display text-[21px] font-semibold text-ink">
           {cur.title}
         </h2>
         <p className="flex items-center gap-2 font-mono text-[11px] text-ink-dim">
@@ -242,7 +242,7 @@ export function NowStrip({
   const meetingsLeft = ahead.filter((i) => i.kind === "event").length + (cur?.kind === "event" ? 1 : 0);
 
   return (
-    <div data-testid="now-strip" className="glass relative overflow-hidden rounded-(--radius-panel)">
+    <div data-testid="now-strip" className="hero-card glass relative overflow-hidden rounded-(--radius-panel)">
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px]">
         {main}
         <div className="border-t border-white/6 px-4.5 py-4 lg:border-t-0 lg:border-l">
@@ -299,7 +299,7 @@ function State({
       <p className={cn(LBL, "mb-1.5")} style={{ color: tone === "var(--color-solar)" ? tone : "var(--color-ink-faint)" }}>
         {label}
       </p>
-      <h2 className="mb-1 font-display text-[19px] font-semibold text-ink">{title}</h2>
+      <h2 className="hero-title mb-1 font-display text-[19px] font-semibold text-ink">{title}</h2>
       <p dir="auto" className="mb-3 truncate font-mono text-[11px] text-ink-dim">
         {line}
       </p>

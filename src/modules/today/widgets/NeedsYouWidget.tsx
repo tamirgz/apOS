@@ -23,7 +23,7 @@ export async function NeedsYouWidget() {
   });
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-full flex-col">
       <Link href="/m/today/queue" className="mb-2 flex items-baseline gap-2.5">
         <span className="font-display text-4xl font-semibold leading-none text-solar text-glow">
           {items.length}
@@ -37,7 +37,7 @@ export async function NeedsYouWidget() {
           across tasks, inbox &amp; agents
         </span>
       </Link>
-      <div className="min-h-0 flex-1">
+      <div className="flex-1">
         <NeedsYouList
           items={items.slice(0, hygiene.length ? MAX_ITEMS - 1 : MAX_ITEMS)}
           hygieneCount={hygiene.length}

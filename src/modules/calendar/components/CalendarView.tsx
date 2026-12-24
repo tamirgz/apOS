@@ -101,7 +101,7 @@ function QuickAddEvent() {
         ref={titleRef}
         placeholder="New event…"
         disabled={pending}
-        className="h-8 min-w-24 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-faint"
+        className="h-8 w-0 min-w-12 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-faint"
       />
       <input
         ref={whenRef}

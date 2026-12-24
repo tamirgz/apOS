@@ -38,13 +38,14 @@ function NavItem({
       {active && (
         <motion.span
           layoutId="nav-active"
-          className="absolute inset-0 rounded-xl glass-edge bg-white/2"
+          className="nav-pill absolute inset-0 rounded-xl glass-edge bg-white/2"
           transition={{ type: "spring", stiffness: 380, damping: 32 }}
         />
       )}
       <span
+        data-active={active || undefined}
         className={cn(
-          "relative flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-sm transition-colors",
+          "nav-item relative flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-sm transition-colors",
           active ? "text-ink" : "text-ink-dim hover:text-ink hover:bg-white/3",
         )}
       >

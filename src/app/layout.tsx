@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import {
+  Barlow_Condensed,
   Chakra_Petch,
   Heebo,
   IBM_Plex_Mono,
@@ -13,6 +14,14 @@ const chakra = Chakra_Petch({
   variable: "--font-chakra",
   subsets: ["latin"],
   weight: ["300", "400", "500", "600", "700"],
+});
+
+// Furnace's display face. Only that theme uses it, so it isn't preloaded.
+const barlow = Barlow_Condensed({
+  variable: "--font-barlow",
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  preload: false,
 });
 
 const instrument = Instrument_Sans({
@@ -54,7 +63,7 @@ export default async function RootLayout({
     <html
       lang="en"
       data-theme={attr || undefined}
-      className={`${chakra.variable} ${instrument.variable} ${plexMono.variable} ${hebrew.variable} h-full antialiased`}
+      className={`${chakra.variable} ${barlow.variable} ${instrument.variable} ${plexMono.variable} ${hebrew.variable} h-full antialiased`}
     >
       <body className="min-h-full">{children}</body>
     </html>

@@ -1,3 +1,4 @@
+import { LayoutGrid } from "lucide-react";
 import { DeckGrid, type DeckWidget } from "@/core/ui/DeckGrid";
 
 /**
@@ -13,9 +14,10 @@ export async function TodayPage() {
     import("@/modules/registry"),
   ]);
   const all = getModuleWidgets().flatMap((m) => {
-    const accent =
-      modules.find((mod) => mod.id === m.id)?.accent ?? "var(--color-ink-faint)";
-    return m.widgets.map((w) => ({ w, moduleId: m.id, accent }));
+    const mod = modules.find((x) => x.id === m.id);
+    const accent = mod?.accent ?? "var(--color-ink-faint)";
+    const icon = mod?.icon ?? LayoutGrid;
+    return m.widgets.map((w) => ({ w, moduleId: m.id, accent, icon }));
   });
   // Whether a card shows, or shows as its one-line form, is decided per visit.
   const resolved = await Promise.all(
@@ -29,7 +31,7 @@ export async function TodayPage() {
   );
   const widgets: DeckWidget[] = resolved
     .filter((x) => !x.hidden)
-    .map(({ w, moduleId, accent, compact }) => ({
+    .map(({ w, moduleId, accent, icon, compact }) => ({
       id: w.id,
       title: w.title,
       moduleId,
@@ -37,6 +39,7 @@ export async function TodayPage() {
       priority: w.priority ?? 2,
       span: w.span ?? 1,
       accent,
+      icon,
       href: w.href,
       bare: w.bare,
       compact: compact ? w.compact?.component : undefined,

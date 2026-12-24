@@ -25,8 +25,8 @@ export function StatCell({
       className="group flex flex-col gap-1 px-4 py-3.5 transition hover:bg-white/3"
     >
       <span
-        className="font-mono text-[9px] uppercase tracking-[0.2em]"
-        style={{ color: accent }}
+        className="accent-label font-mono text-[9px] uppercase tracking-[0.2em]"
+        style={{ "--accent": accent } as React.CSSProperties}
       >
         {label}
       </span>

@@ -10,6 +10,7 @@ export type DeckWidget = {
   priority: 1 | 2;
   span: number;
   accent: string;
+  icon: ComponentType<{ className?: string }>;
   href?: string;
   /** Draws its own chrome: no frame, full width at the top of its tier. */
   bare?: boolean;
@@ -77,11 +78,13 @@ export function DeckGrid({ widgets }: { widgets: DeckWidget[] }) {
   let idx = 0;
   const frame = (w: DeckWidget, extra: string) => {
     const Widget = w.component;
+    const Icon = w.icon;
     return (
       <WidgetFrame
         key={`${w.moduleId}:${w.id}`}
         index={idx++}
         accent={w.accent}
+        icon={<Icon className="size-3" />}
         title={w.title}
         href={w.href ?? `/m/${w.moduleId}`}
         className={extra}

@@ -9,6 +9,7 @@ import { cn } from "./cn";
 export function WidgetFrame({
   index,
   accent,
+  icon,
   title,
   href,
   className,
@@ -16,6 +17,8 @@ export function WidgetFrame({
 }: {
   index: number;
   accent: string;
+  /** The module's glyph, shown in a small chip before the title. */
+  icon?: React.ReactNode;
   title: string;
   /** When set, the card header links to this route (opens the module). */
   href?: string;
@@ -23,12 +26,10 @@ export function WidgetFrame({
   children: React.ReactNode;
 }) {
   const header = (
-    <p
-      className="font-mono text-[10px] uppercase tracking-[0.25em]"
-      style={{ color: accent }}
-    >
-      {title}
-    </p>
+    <span className="flex min-w-0 items-center gap-2" style={{ "--accent": accent } as React.CSSProperties}>
+      {icon && <span className="icon-chip">{icon}</span>}
+      <span className="accent-label truncate font-mono text-[10px] uppercase tracking-[0.25em]">{title}</span>
+    </span>
   );
 
   return (

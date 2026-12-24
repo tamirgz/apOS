@@ -20,7 +20,7 @@ export function TopBar() {
   return (
     <header className="mb-4 flex items-center justify-between gap-2 max-md:pl-11">
       <div className="flex min-w-0 items-baseline gap-3">
-        <h1 className="truncate font-display text-xl font-semibold tracking-wide text-ink">
+        <h1 className="page-title truncate font-display text-xl font-semibold tracking-wide text-ink">
           {title}
         </h1>
         {/* Breadcrumb is redundant with the title — hide it on a phone. */}

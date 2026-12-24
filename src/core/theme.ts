@@ -23,6 +23,13 @@ export const THEMES: ThemeDef[] = [
     swatch: ["#04070c", "#13202f", "#00e5c7", "#ffb454"],
   },
   {
+    id: "furnace",
+    attr: "furnace",
+    label: "Furnace",
+    tagline: "One burnt orange on warm charcoal — condensed headlines, white tabs, corner glow.",
+    swatch: ["#0d0a08", "#241f1b", "#f26a1f", "#f6f1ec"],
+  },
+  {
     id: "daybreak",
     attr: "daybreak",
     label: "Daybreak",

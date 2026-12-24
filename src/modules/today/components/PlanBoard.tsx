@@ -499,7 +499,7 @@ function ActionButton({
       onClick={onClick}
       className={cn(
         "flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px] font-medium transition disabled:opacity-35",
-        primary && "border-plasma bg-plasma text-void hover:bg-plasma/85",
+        primary && "btn-primary border-plasma bg-plasma text-void hover:bg-plasma/85",
         quiet && "border-transparent text-ink-faint hover:text-ink",
         !primary && !quiet && "border-white/10 bg-white/4 text-ink hover:bg-white/8",
       )}

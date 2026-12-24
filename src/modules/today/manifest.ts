@@ -20,5 +20,11 @@ export const todayManifest: ModuleManifest = {
       keywords: ["plan", "timebox", "schedule", "day", "draft", "boxes"],
       href: "/m/today/plan",
     },
+    {
+      id: "today.quarter",
+      title: "Quarter goals and the year of finished work",
+      keywords: ["quarter", "goals", "year", "shipped", "grid", "okr"],
+      href: "/m/today/quarter",
+    },
   ],
 };

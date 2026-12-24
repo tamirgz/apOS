@@ -9,8 +9,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Eraser,
+  Moon,
+  Pin,
   Plus,
+  Repeat,
   Star,
+  Target,
   Trash2,
   Wand2,
 } from "lucide-react";
@@ -22,10 +26,16 @@ import type { PlanCandidate, PlanDay } from "../plan";
 import type { Timebox, TimeboxKind } from "../schema";
 import { lanes, openTime } from "../timeline";
 import { KIND_META } from "../timebox-kinds";
+import { addTop, createRepeat, removeTop, stopRepeat } from "../day-actions";
+import { startOf, toHHMM, typedKind, type When } from "../when";
+import { CloseDay } from "./CloseDay";
+import { SentenceBox } from "./SentenceBox";
+import { TopThree } from "./TopThree";
 import { BoxBlock, BusyBlock, dur, GapBlock, HATCH, hhmm, NowLine, pad, TimeBar, tint } from "./DayTimeline";
 import {
   clearDrafts,
   createBox,
+  createBoxOn,
   draftMyDay,
   lockPlan,
   removeBox,
@@ -60,8 +70,14 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
   const router = useRouter();
   const [saving, startSave] = useTransition();
   const day = dayOf(plan.date);
-  const origin = atTime(day, plan.settings.start).getTime();
-  const close = atTime(day, plan.settings.end).getTime();
+  const opens = atTime(day, plan.settings.start).getTime();
+  const closes = atTime(day, plan.settings.end).getTime();
+  // The day stretches to hold a box typed for an hour outside it, so none is hidden.
+  const midnight = day.getTime();
+  const starts = plan.boxes.map((b) => new Date(b.startAt).getTime()).filter((t) => t >= midnight);
+  const ends = plan.boxes.map((b) => new Date(b.endAt).getTime());
+  const origin = Math.min(opens, ...starts.map((t) => new Date(t).setMinutes(0, 0, 0)));
+  const close = Math.min(Math.max(closes, ...ends.map((t) => new Date(t).setMinutes(new Date(t).getMinutes() ? 60 : 0, 0, 0))), atTime(day, "24:00").getTime());
   const yOf = (t: number) => ((t - origin) / MIN) * PX_PER_MIN;
   const height = yOf(close);
 
@@ -193,8 +209,8 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
   ];
   /** The next free slot today (from now) or on the day — for the + buttons. */
   const nextFree = (minutes: number): number | null => {
-    const from = plan.isToday && now != null ? Math.max(origin, now) : origin;
-    return firstSlot(minutes, new Date(from), new Date(close), taken())?.start.getTime() ?? null;
+    const from = plan.isToday && now != null ? Math.max(opens, now) : opens;
+    return firstSlot(minutes, new Date(from), new Date(closes), taken())?.start.getTime() ?? null;
   };
   const placeNext = (cand: { ref?: string; title: string; minutes: number; kind?: TimeboxKind }) => {
     const start = nextFree(cand.minutes);
@@ -211,6 +227,37 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
       await act(fn, { failed, done });
       router.refresh();
     });
+
+  /** A typed box: at its time, at the next free slot, on another day, or repeating. */
+  const addTyped = (w: When) => {
+    const minutes = w.minutes ?? 30;
+    const kind = typedKind(w.title);
+    const box = { title: w.title, minutes, kind };
+    const failed = "Couldn't add the box";
+    const on = (t: Date) => t.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+    if (w.repeat) {
+      const rule = { ...box, days: w.repeat, startTime: toHHMM(w.time ?? 0) };
+      return run(() => createRepeat(rule), "Couldn't add the repeating box", (r) => ("added" in r ? `Repeating — ${r.added} boxes added for the next two weeks` : ""));
+    }
+    const at = startOf(w, new Date());
+    const target = w.day ?? at ?? day;
+    const here = target.toDateString() === day.toDateString();
+    if (!at) {
+      if (here) return placeNext(box);
+      const date = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`;
+      return run(() => createBoxOn(date, box), failed, (r) => ("startAt" in r ? `Drafted for ${on(target)}, ${hhmm(r.startAt)}` : ""));
+    }
+    if (here) return place(box, at.getTime());
+    run(() => createBox({ ...box, startAt: at }), failed, () => `Drafted for ${on(at)}, ${hhmm(at)}`);
+  };
+
+  const [closing, setClosing] = useState(false);
+  const pinned = new Map(plan.note.top.flatMap((t) => (t.ref ? [[t.ref, t.id] as const] : [])));
+  const pin = (c: PlanCandidate) => {
+    const id = pinned.get(c.ref);
+    if (id) run(() => removeTop(plan.date, id), "Couldn't take it out");
+    else run(() => addTop(plan.date, { title: c.title, ref: c.ref }), "Couldn't pin it");
+  };
 
   const hours: number[] = [];
   for (let t = origin; t <= close; t += 60 * MIN) hours.push(t);
@@ -230,7 +277,7 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
     return { left: `calc(${GUTTER + 4}px + ${width} * ${lane / of})`, width: `calc(${width} / ${of} - ${of > 1 ? 3 : 0}px)` };
   };
   // Open time from now (today) to the shutdown: buffers and unboxed room.
-  const openFrom = plan.isToday && now != null ? Math.max(origin, ceilSlot(new Date(now)).getTime()) : origin;
+  const openFrom = plan.isToday && now != null ? Math.max(opens, ceilSlot(new Date(now)).getTime()) : opens;
   const open = plan.settings.days.includes(day.getDay())
     ? openTime(
         blocks.map((x) => ({ start: new Date(x.start), end: new Date(x.end) })),
@@ -274,7 +321,24 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
             today
           </Link>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Link
+            href="/m/today/quarter"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] text-ink-faint transition hover:text-ink"
+          >
+            <Target className="size-3.5" />
+            Quarter
+          </Link>
+          {plan.isToday && (
+            <ActionButton
+              icon={Moon}
+              label={plan.note.closed ? "Edit the close" : "Close the day"}
+              title="Settle what's open and write one line about the day"
+              quiet
+              disabled={saving}
+              onClick={() => setClosing((v) => !v)}
+            />
+          )}
           <ActionButton
             icon={Eraser}
             label="Clear drafts"
@@ -308,13 +372,36 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
         </div>
       </header>
 
+      {closing && plan.isToday && (
+        <CloseDay
+          date={plan.date}
+          days={plan.settings.days}
+          note={plan.note}
+          boxes={plan.boxes
+            .filter((b) => b.status === "planned")
+            .map((b) => ({ id: b.id, title: b.title, start: new Date(b.startAt).getTime(), end: new Date(b.endAt).getTime(), repeats: !!b.repeatId }))}
+          onClose={() => setClosing(false)}
+        />
+      )}
+      {plan.note.closed && !closing && (
+        <p data-testid="closing-line" className="flex items-center gap-2 border-b border-white/6 px-4 py-2 text-sm text-ink-dim">
+          <Moon className="size-3.5 shrink-0 text-solar" />
+          <span className="shrink-0">Day closed</span>
+          <span dir="auto" className="min-w-0 truncate text-ink">
+            {plan.note.closingLine}
+          </span>
+        </p>
+      )}
+
       <div className="border-b border-white/6 px-4 py-3">
         <TimeBar {...plan.capacity} cap={plan.settings.draftCap} workEnd={plan.settings.workEnd} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(300px,350px)_1fr]">
         <aside className="flex max-h-[74vh] flex-col gap-1 overflow-y-auto border-white/6 p-3.5 lg:border-r">
-          <AddBox onAdd={(title) => placeNext({ title, minutes: 30, kind: "personal" })} disabled={saving} />
+          <SentenceBox onAdd={addTyped} disabled={saving} day={plan.isToday ? undefined : day} />
+          <p className="mt-2 mb-2 px-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">Top three</p>
+          <TopThree date={plan.date} top={plan.note.top} edit />
           <CandidateList
             title="Due or overdue"
             items={plan.due}
@@ -322,6 +409,8 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
             empty="nothing due"
             onBegin={beginCandidate}
             onPlace={placeNext}
+            pinned={pinned}
+            onPin={pin}
             onStar={(id) => run(() => toggleMine(id), "Couldn't change the owner")}
           />
           <CandidateList
@@ -330,6 +419,8 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
             empty="★ an item to make it yours"
             onBegin={beginCandidate}
             onPlace={placeNext}
+            pinned={pinned}
+            onPin={pin}
             onStar={(id) => run(() => toggleMine(id), "Couldn't change the owner")}
           />
           <CandidateList
@@ -338,6 +429,8 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
             empty="clear"
             onBegin={beginCandidate}
             onPlace={placeNext}
+            pinned={pinned}
+            onPin={pin}
           />
         </aside>
 
@@ -349,6 +442,10 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
               disabled={saving}
               onClose={() => setSelectedId(null)}
               onPatch={(patch, failed) => run(() => updateBox(selected.id, patch), failed)}
+              onStopRepeat={() => {
+                setSelectedId(null);
+                run(() => stopRepeat(selected.repeatId!), "Couldn't stop the repeat", (r) => ("dropped" in r ? `Stopped — ${r.dropped} upcoming boxes removed` : ""));
+              }}
               onRemove={() => {
                 setSelectedId(null);
                 run(() => removeBox(selected.id), "Couldn't remove the box");
@@ -510,38 +607,6 @@ function ActionButton({
   );
 }
 
-function AddBox({ onAdd, disabled }: { onAdd: (title: string) => void; disabled?: boolean }) {
-  const [title, setTitle] = useState("");
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!title.trim()) return;
-        onAdd(title.trim());
-        setTitle("");
-      }}
-      className="flex items-center gap-2"
-    >
-      <input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="+ box — e.g. Gym, Call mom"
-        aria-label="New free-text box"
-        dir="auto"
-        className="min-w-0 flex-1 rounded-lg border border-white/8 bg-white/4 px-3 py-1.5 text-sm text-ink placeholder:text-ink-faint focus:border-plasma/40 focus:outline-none"
-      />
-      <button
-        type="submit"
-        disabled={disabled || !title.trim()}
-        title="Add a 30-minute box at the next free slot"
-        className="rounded-lg border border-white/10 p-1.5 text-ink-dim transition hover:text-plasma disabled:opacity-35"
-      >
-        <Plus className="size-4" />
-      </button>
-    </form>
-  );
-}
-
 const DAY = 86_400_000;
 /** "due today", "overdue 2d", "due Tue" — measured from today. */
 function dueLabel(due: Date | null): { text: string; late: boolean } | null {
@@ -565,6 +630,8 @@ function CandidateList({
   empty,
   onBegin,
   onPlace,
+  pinned,
+  onPin,
   onStar,
 }: {
   title: string;
@@ -573,6 +640,9 @@ function CandidateList({
   empty: string;
   onBegin: (e: React.PointerEvent, c: PlanCandidate) => void;
   onPlace: (c: PlanCandidate) => void;
+  /** Refs already in the day's top three. */
+  pinned: Map<string, string>;
+  onPin: (c: PlanCandidate) => void;
   onStar?: (taskId: string) => void;
 }) {
   return (
@@ -634,6 +704,16 @@ function CandidateList({
                   )}
                   {c.identifier && <span className="font-mono text-[10px] text-ink-faint">{c.identifier}</span>}
                   <span className="absolute right-1.5 bottom-1.5 flex items-center gap-0.5 rounded-md bg-panel/90 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+                    <button
+                      type="button"
+                      aria-pressed={pinned.has(c.ref)}
+                      aria-label={pinned.has(c.ref) ? `Take ${c.title} out of the top three` : `Pin ${c.title} to the top three`}
+                      title={pinned.has(c.ref) ? "Take it out of the top three" : "Pin it to the top three"}
+                      onClick={() => onPin(c)}
+                      className={cn("rounded p-0.5 transition hover:text-plasma", pinned.has(c.ref) ? "text-plasma" : "text-ink-faint")}
+                    >
+                      <Pin className={cn("pointer-events-none size-3.5", pinned.has(c.ref) && "fill-current")} />
+                    </button>
                     {c.boxed ? (
                       <span className="sr-only">boxed</span>
                     ) : (
@@ -674,6 +754,7 @@ function BoxDetail({
   disabled,
   onClose,
   onPatch,
+  onStopRepeat,
   onRemove,
 }: {
   box: Timebox;
@@ -681,6 +762,7 @@ function BoxDetail({
   disabled?: boolean;
   onClose: () => void;
   onPatch: (patch: Parameters<typeof updateBox>[1], failed: string) => void;
+  onStopRepeat: () => void;
   onRemove: () => void;
 }) {
   const draft = box.status === "draft";
@@ -728,6 +810,18 @@ function BoxDetail({
           >
             open <ArrowUpRight className="size-3" />
           </Link>
+        )}
+        {box.repeatId && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onStopRepeat}
+            title="End the repeat and remove its upcoming boxes. Past ones stay"
+            className="flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[9px] uppercase tracking-widest text-ink-dim transition hover:text-ink"
+          >
+            <Repeat className="size-3" />
+            stop repeating
+          </button>
         )}
         <button
           type="button"

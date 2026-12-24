@@ -264,40 +264,14 @@ body {
   );
   border-color: color-mix(in oklab, var(--color-ink) 9%, transparent);
 }
-[data-theme="furnace"] .text-glow {
-  text-shadow: none;
-}
 [data-theme="furnace"] .bg-aurora {
   background:
     radial-gradient(46% 42% at 10% 12%, rgb(242 106 31 / 0.3), transparent 70%),
     radial-gradient(44% 42% at 92% 90%, rgb(242 106 31 / 0.24), transparent 70%);
 }
-/* The vignette would put out the corner glows. */
-[data-theme="furnace"] .bg-vignette {
-  display: none;
-}
 [data-theme="furnace"] .bg-grid {
   background-image: radial-gradient(rgb(246 241 236 / 0.09) 1px, transparent 1.5px);
   background-size: 26px 26px;
-}
-[data-theme="furnace"] .font-display {
-  font-weight: 700;
-  letter-spacing: 0.015em;
-}
-[data-theme="furnace"] .page-title {
-  font-size: 2rem;
-  line-height: 1;
-  text-transform: uppercase;
-}
-[data-theme="furnace"] .hero-title {
-  font-size: 1.9rem;
-  line-height: 1.1;
-}
-[data-theme="furnace"] .accent-label {
-  color: var(--color-ink);
-}
-[data-theme="furnace"] .icon-chip {
-  --accent: var(--color-plasma) !important;
 }
 [data-theme="furnace"] .hero-card {
   background:
@@ -308,30 +282,157 @@ body {
   border-radius: 9999px;
   box-shadow: 0 6px 22px -6px rgb(242 106 31 / 0.7);
 }
-[data-theme="furnace"] .nav-pill {
-  background: var(--color-ink);
-  border-color: transparent;
-  box-shadow: none;
-}
-[data-theme="furnace"] .nav-item .font-display {
-  font-family: var(--font-sans);
-  font-weight: 500;
-  letter-spacing: 0;
-}
-[data-theme="furnace"] .nav-item[data-active] {
-  color: var(--color-void);
-}
 /* The module's inline accent would vanish on the white pill. */
 [data-theme="furnace"] .nav-item[data-active] :is(svg, .dot) {
   color: var(--color-plasma-dim) !important;
   filter: none !important;
 }
-[data-theme="furnace"] .nav-item[data-active] .dot {
-  box-shadow: none;
-}
 [data-theme="furnace"] .nav-item[data-active] .text-solar {
   color: var(--color-ink);
   background: var(--color-plasma-dim);
+}
+
+/* Shared by Furnace and Kiln: condensed headlines, neutral labels, solid tab. */
+:is([data-theme="furnace"], [data-theme="kiln"]) .text-glow {
+  text-shadow: none;
+}
+/* The vignette would put out the corner glows. */
+:is([data-theme="furnace"], [data-theme="kiln"]) .bg-vignette {
+  display: none;
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .font-display {
+  font-weight: 700;
+  letter-spacing: 0.015em;
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .page-title {
+  font-size: 2rem;
+  line-height: 1;
+  text-transform: uppercase;
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .hero-title {
+  font-size: 1.9rem;
+  line-height: 1.1;
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .accent-label {
+  color: var(--color-ink);
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .icon-chip {
+  --accent: var(--color-plasma) !important;
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .nav-pill {
+  background: var(--color-ink);
+  border-color: transparent;
+  box-shadow: none;
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .nav-item .font-display {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .nav-item[data-active] {
+  color: var(--color-void);
+}
+:is([data-theme="furnace"], [data-theme="kiln"]) .nav-item[data-active] .dot {
+  box-shadow: none;
+}
+
+/* ── Kiln — Furnace by daylight: burnt orange on warm stone, black tabs ───── */
+:root[data-theme="kiln"] {
+  color-scheme: light;
+  --font-display: var(--font-barlow), "Barlow Condensed", var(--font-hebrew), sans-serif;
+  /* Hairlines and washes are written as white/N; on a light ground they need ink. */
+  --color-white: #1a1512;
+  --color-void: #dedad5;
+  --color-abyss: #e4e0da;
+  --color-panel: #edeae6;
+  --color-raise: #f7f5f2;
+  --color-ink: #1a1512;
+  --color-ink-dim: #524a43;
+  --color-ink-faint: #6b6159;
+  --color-plasma: #b04409;
+  --color-plasma-dim: #93390a;
+  --color-solar: #9c5200;
+  --color-ion: #6a5f56;
+  --color-flare: #bd263c;
+  --color-violet: #8a5a34;
+  --color-orchid: #7a5a48;
+  --color-gold: #80600f;
+  --kind-deep: var(--color-plasma);
+  --kind-shallow: #85786d;
+  --kind-personal: #5f544b;
+  --bg-particle-opacity: 0;
+}
+[data-theme="kiln"] .glass {
+  background: linear-gradient(
+    165deg,
+    color-mix(in oklab, var(--color-raise) 88%, transparent),
+    color-mix(in oklab, var(--color-panel) 78%, transparent)
+  );
+  border-color: rgb(255 255 255 / 0.55);
+  box-shadow:
+    0 1px 0 0 rgb(255 255 255 / 0.7) inset,
+    0 14px 30px -20px rgb(60 40 25 / 0.45);
+}
+[data-theme="kiln"] .bg-aurora {
+  background:
+    radial-gradient(46% 42% at 8% 10%, rgb(240 130 55 / 0.42), transparent 70%),
+    radial-gradient(44% 42% at 94% 92%, rgb(240 130 55 / 0.28), transparent 70%);
+}
+[data-theme="kiln"] .bg-grid {
+  background-image: radial-gradient(rgb(26 21 18 / 0.1) 1px, transparent 1.5px);
+  background-size: 26px 26px;
+}
+[data-theme="kiln"] .bg-grain {
+  opacity: 0;
+}
+[data-theme="kiln"] .hero-card {
+  /* The wash is mid-tone, so small text on it goes darker. */
+  --color-ink-dim: #41372f;
+  --color-ink-faint: #54483e;
+  --color-solar: #74320a;
+  --color-plasma: #7c340a;
+  background:
+    linear-gradient(105deg, rgb(232 112 40 / 0.5), rgb(232 112 40 / 0.12) 55%, transparent),
+    var(--color-panel);
+}
+[data-theme="kiln"] .btn-primary {
+  border-radius: 9999px;
+  border-color: transparent;
+  box-shadow: 0 6px 18px -8px rgb(202 79 10 / 0.8);
+}
+/* Fills can be brighter than the accent as text, which has to stay readable. */
+[data-theme="kiln"] .bg-plasma {
+  background-color: #c94e0a;
+}
+[data-theme="kiln"] .bg-gradient-to-r {
+  --color-plasma-dim: #c94e0a;
+  --color-plasma: #ea6a22;
+}
+[data-theme="kiln"] .icon-chip {
+  color: #c94e0a;
+}
+/* A glow alone reads as a smudge on light: fill the dot, keep a thin halo. */
+[data-theme="kiln"] .dot {
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 18%, transparent);
+}
+/* Text on accent fills. */
+[data-theme="kiln"] .text-void {
+  color: #fffdfb;
+}
+[data-theme="kiln"] .nav-item[data-active] :is(svg, .dot) {
+  color: #ff8a47 !important;
+  filter: none !important;
+}
+[data-theme="kiln"] .nav-item[data-active] .text-solar {
+  color: #fffdfb;
+  background: #c94e0a;
+}
+[data-theme="kiln"] .bg-white {
+  background-color: #fff;
+}
+[data-theme="kiln"] .hover\:text-white:hover {
+  color: #fff;
 }
 
 /* ── Daybreak — a true light mode: warm paper, soft shadows, no glow ────── */
@@ -389,6 +490,11 @@ body {
 }
 [data-theme="daybreak"] .bg-grain {
   opacity: 0;
+}
+
+/* Date fields pin dark for the dark themes; light ones need the dark glyph. */
+:is([data-theme="daybreak"], [data-theme="kiln"]) input {
+  color-scheme: light;
 }
 
 /* ── Slate — flat & minimal: solid panels, no blur, no aurora, no glow ──── */

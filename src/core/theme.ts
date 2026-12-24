@@ -30,6 +30,13 @@ export const THEMES: ThemeDef[] = [
     swatch: ["#0d0a08", "#241f1b", "#f26a1f", "#f6f1ec"],
   },
   {
+    id: "kiln",
+    attr: "kiln",
+    label: "Kiln",
+    tagline: "Furnace by daylight — burnt orange on warm stone, black tabs, soft cards.",
+    swatch: ["#dedad5", "#f7f5f2", "#c94e0a", "#1a1512"],
+  },
+  {
     id: "daybreak",
     attr: "daybreak",
     label: "Daybreak",

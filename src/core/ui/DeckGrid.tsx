@@ -96,10 +96,13 @@ export function DeckGrid({ widgets }: { widgets: DeckWidget[] }) {
     );
   };
 
+  // One screen on a desktop: the cards share what the bare strip leaves. A row of
+  // cards keeps a floor, so a strip that opens up makes the page scroll instead
+  // of sliding under the cards.
   return (
     <div className="flex flex-col gap-4 lg:h-[calc(100dvh-5rem)] lg:gap-3.5">
       {/* TIER 1 — Now: where the day stands, then what needs you. */}
-      <section className="flex flex-col gap-2.5 lg:min-h-0 lg:flex-[1.6]">
+      <section className="flex flex-col gap-2.5 lg:flex-[1.6_1_0px]">
         <TierLabel>Now</TierLabel>
         {t1bare.map((w) => {
           const Widget = w.component;
@@ -112,7 +115,7 @@ export function DeckGrid({ widgets }: { widgets: DeckWidget[] }) {
           );
         })}
         {t1hero.length > 0 && (
-          <div className="grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:auto-rows-fr lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 lg:min-h-32 lg:flex-[1_1_0px] lg:auto-rows-fr lg:grid-cols-5">
             {t1hero.map((w) => frame(w, `${SPAN_CLASS[w.span] ?? ""} min-h-[13rem] lg:min-h-0`))}
           </div>
         )}
@@ -120,9 +123,9 @@ export function DeckGrid({ widgets }: { widgets: DeckWidget[] }) {
 
       {/* TIER 2 — In motion: active work & automation, glanceable. */}
       {t2cols > 0 && (
-        <section className="flex flex-col gap-2.5 lg:min-h-0 lg:flex-1">
+        <section className="flex flex-col gap-2.5 lg:flex-[1_1_0px]">
           <TierLabel>In motion</TierLabel>
-          <div className={cn("grid grid-cols-1 gap-3 sm:grid-cols-2 lg:min-h-0 lg:flex-1 lg:auto-rows-fr", COLS_CLASS[t2cols])}>
+          <div className={cn("grid grid-cols-1 gap-3 sm:grid-cols-2 lg:min-h-32 lg:flex-[1_1_0px] lg:auto-rows-fr", COLS_CLASS[t2cols])}>
             {t2cards.map((w) => frame(w, "min-h-[11rem] lg:min-h-0"))}
             {t2lines.length > 0 && (
               <div className="flex flex-col gap-3">

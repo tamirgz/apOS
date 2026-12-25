@@ -401,7 +401,7 @@ export function PlanBoard({ plan }: { plan: PlanDay }) {
         <aside className="flex max-h-[74vh] flex-col gap-1 overflow-y-auto border-white/6 p-3.5 lg:border-r">
           <SentenceBox onAdd={addTyped} disabled={saving} day={plan.isToday ? undefined : day} />
           <p className="mt-2 mb-2 px-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">Top three</p>
-          <TopThree date={plan.date} top={plan.note.top} edit />
+          <TopThree date={plan.date} top={plan.note.top} />
           <CandidateList
             title="Due or overdue"
             items={plan.due}

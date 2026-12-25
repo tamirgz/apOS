@@ -305,18 +305,14 @@ export function NowStrip({
           onClose={() => setClosing(false)}
         />
       )}
-      {goal > 0 && (
-        <div className="flex items-center gap-4 border-t border-white/6 px-5 py-2.5">
-          <Ring done={met} of={goal} />
-          {note.top.length > 0 ? (
-            <TopThree date={date} top={note.top} />
-          ) : (
-            <Link href="/m/today/plan" className="text-[13px] text-ink-faint transition hover:text-ink">
-              Pick today&apos;s top three →
-            </Link>
-          )}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/6 px-5 py-2.5">
+        {goal > 0 && <Ring done={met} of={goal} />}
+        <span className={cn(LBL, "shrink-0 text-ink-faint")}>top 3</span>
+        <TopThree date={date} top={note.top} inline locked={note.closed} />
+        <Link href="/m/today/quarter" className="ml-auto shrink-0 font-mono text-[9px] uppercase tracking-[0.12em] text-plasma hover:underline">
+          quarter →
+        </Link>
+      </div>
       {boxDay && <Ribbon items={items} from={dayStart} to={shutdown} now={now} />}
     </div>
   );

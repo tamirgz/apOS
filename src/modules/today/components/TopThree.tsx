@@ -13,7 +13,19 @@ import { addTop, removeTop, setTopDone } from "../day-actions";
  * The day's top three. The user picks them; nothing fills them in. Ticking one
  * that stands for a work item or a card finishes the item itself.
  */
-export function TopThree({ date, top, edit = false }: { date: string; top: TopView[]; /** Plan: add and remove too. */ edit?: boolean }) {
+export function TopThree({
+  date,
+  top,
+  inline = false,
+  locked = false,
+}: {
+  date: string;
+  top: TopView[];
+  /** One wrapping row, for the Now strip. */
+  inline?: boolean;
+  /** The day is closed: tick only. */
+  locked?: boolean;
+}) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [shown, tick] = useOptimistic(top, (cur, next: { id: string; done: boolean }) => cur.map((t) => (t.id === next.id ? { ...t, done: next.done } : t)));
@@ -27,9 +39,9 @@ export function TopThree({ date, top, edit = false }: { date: string; top: TopVi
     });
 
   return (
-    <ul data-testid="top-three" className={cn(edit ? "flex flex-col gap-1" : "flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1.5")}>
+    <ul data-testid="top-three" className={cn(inline ? "order-last flex w-full min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 sm:order-none sm:w-auto sm:flex-1" : "flex flex-col gap-1")}>
       {shown.map((t) => (
-        <li key={t.id} className={cn("group flex min-w-0 items-center gap-2 text-sm", edit && "rounded-lg border border-white/8 bg-white/3 py-1.5 pr-1.5 pl-2.5")}>
+        <li key={t.id} className={cn("group flex min-w-0 items-center gap-2 text-sm", inline && "max-sm:w-full", !inline && "rounded-lg border border-white/8 bg-white/3 py-1.5 pr-1.5 pl-2.5")}>
           <button
             type="button"
             role="checkbox"
@@ -45,7 +57,7 @@ export function TopThree({ date, top, edit = false }: { date: string; top: TopVi
           >
             {t.done && <Check className="pointer-events-none size-3" strokeWidth={3} />}
           </button>
-          <span dir="auto" title={t.title} className={cn("min-w-0 truncate", edit && "flex-1", !edit && "max-w-72", t.done ? "text-ink-faint line-through" : "text-ink")}>
+          <span dir="auto" title={t.title} className={cn("min-w-0 truncate", inline ? "max-sm:flex-1 sm:max-w-72" : "flex-1", t.done ? "text-ink-faint line-through" : "text-ink")}>
             {t.title}
           </span>
           {t.identifier && t.href && (
@@ -53,7 +65,7 @@ export function TopThree({ date, top, edit = false }: { date: string; top: TopVi
               {t.identifier}
             </Link>
           )}
-          {edit && (
+          {!locked && (
             <button
               type="button"
               disabled={busy}
@@ -67,8 +79,8 @@ export function TopThree({ date, top, edit = false }: { date: string; top: TopVi
           )}
         </li>
       ))}
-      {edit && shown.length < 3 && (
-        <li>
+      {!locked && shown.length < 3 && (
+        <li className={cn(inline && "w-full sm:w-auto sm:min-w-56 sm:flex-1")}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -83,7 +95,15 @@ export function TopThree({ date, top, edit = false }: { date: string; top: TopVi
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               aria-label="Add to the top three"
-              placeholder={shown.length ? "Another one, or pin an item below" : "What matters most? Or pin an item below"}
+              placeholder={
+                inline
+                  ? shown.length
+                    ? "Another one"
+                    : "What matters most today? Pick up to three"
+                  : shown.length
+                    ? "Another one, or pin an item below"
+                    : "What matters most? Or pin an item below"
+              }
               dir="auto"
               className="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-ink-faint focus:outline-none"
             />

@@ -179,3 +179,33 @@ export function draftDay(input: {
   }
   return out;
 }
+
+/** Where a closed day's leftovers go: the next day that takes boxes, never one already past. */
+export function nextPlanDay(day: Date, now: Date, days: number[]): Date {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const d = day < today ? today : new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  for (let i = 0; i < 7; i++) {
+    if (days.includes(d.getDay())) return d;
+    d.setDate(d.getDate() + 1);
+  }
+  return d;
+}
+
+const HORIZON_DAYS = 14;
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** A repeating rule's boxes from now on, up to two weeks ahead. Pure. */
+export function occurrences(rule: { days: number[]; startTime: string; minutes: number }, now: Date, horizon = HORIZON_DAYS) {
+  const [h, m] = rule.startTime.split(":").map(Number);
+  const out: { date: string; startAt: Date; endAt: Date }[] = [];
+  for (let i = 0; i < horizon; i++) {
+    const startAt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h, m);
+    if (startAt <= now || !rule.days.includes(startAt.getDay())) continue;
+    out.push({
+      date: `${startAt.getFullYear()}-${pad(startAt.getMonth() + 1)}-${pad(startAt.getDate())}`,
+      startAt,
+      endAt: new Date(startAt.getTime() + rule.minutes * 60_000),
+    });
+  }
+  return out;
+}

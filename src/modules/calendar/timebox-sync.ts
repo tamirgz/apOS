@@ -166,7 +166,8 @@ function eventBody(b: Timebox) {
 async function pushOne(token: string, cal: string, b: Timebox) {
   const base = `/calendars/${encodeURIComponent(cal)}/events`;
   const eventId = b.googleEventId ?? eventIdOf(b.id);
-  if (b.status === "dropped") {
+  // "pushed" boxes were carried to another day, which has its own box.
+  if (b.status === "dropped" || b.status === "pushed") {
     if (b.googleEventId) {
       const res = await gfetch(token, `${base}/${eventId}`, { method: "DELETE" });
       // Already gone in Google is the same outcome.
@@ -232,7 +233,7 @@ async function applyEvent(ev: GEvent): Promise<"skip" | "moved" | "dropped" | "c
     .limit(1);
 
   if (ev.status === "cancelled") {
-    if (!box || box.status === "dropped") return "skip";
+    if (!box || box.status === "dropped" || box.status === "pushed") return "skip";
     await db
       .update(timeboxes)
       .set({ status: "dropped", syncState: "synced", googleEtag: null, updatedAt: new Date() })

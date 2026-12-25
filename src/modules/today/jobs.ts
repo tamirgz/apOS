@@ -28,4 +28,17 @@ export const todayJobs: ModuleJob[] = [
       console.log(`[today.plan] raised ${raised}, closed ${closed} attention card(s)`);
     },
   },
+  {
+    // Keep repeating boxes two weeks ahead, so they're on the phone before the day comes.
+    channel: "timebox_repeats",
+    schedule: "10 0 * * *",
+    handle: async () => {
+      const { fillRepeats } = await import("./repeats");
+      const added = await fillRepeats();
+      if (!added) return;
+      const { requestTimeboxSync } = await import("@/modules/calendar/timebox-sync");
+      await requestTimeboxSync();
+      console.log(`[timebox_repeats] added ${added} box(es)`);
+    },
+  },
 ];

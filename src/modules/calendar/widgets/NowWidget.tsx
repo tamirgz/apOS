@@ -2,6 +2,7 @@ import { and, count, gte, inArray, lt } from "drizzle-orm";
 import { db } from "@/core/db/client";
 import { identifierOf, inLiveProject, projectKeyMap } from "@/modules/tasks/core";
 import { ACTIVE_STATUSES, tasks } from "@/modules/tasks/schema";
+import { getDayNote } from "@/modules/today/day-notes";
 import { boxesOn, dayRange, localDate } from "@/modules/today/plan";
 import { KIND_META } from "@/modules/today/timebox-kinds";
 import { getTimeboxSettings } from "@/modules/today/timebox-settings";
@@ -13,7 +14,7 @@ export async function NowWidget() {
   const now = new Date();
   const today = dayRange(now);
   const tomorrow = dayRange(today.end);
-  const [settings, boxes, tomorrowBoxes, agenda, [{ due }]] = await Promise.all([
+  const [settings, boxes, tomorrowBoxes, agenda, [{ due }], note] = await Promise.all([
     getTimeboxSettings(),
     boxesOn(now),
     boxesOn(tomorrow.start),
@@ -22,6 +23,7 @@ export async function NowWidget() {
       .select({ due: count() })
       .from(tasks)
       .where(and(inArray(tasks.status, [...ACTIVE_STATUSES]), gte(tasks.dueAt, today.start), lt(tasks.dueAt, today.end), inLiveProject)),
+    getDayNote(localDate(now)),
   ]);
 
   // "open ETHOS-12" on the box you're in.
@@ -53,6 +55,7 @@ export async function NowWidget() {
         meetingUrl: null,
         href: b.taskId ? `/m/tasks/${b.taskId}` : null,
         ref: b.taskId ? (refs.get(b.taskId) ?? null) : null,
+        repeats: !!b.repeatId,
       })),
     ...meetings
       .filter((e) => e.at < today.end)
@@ -69,6 +72,7 @@ export async function NowWidget() {
         meetingUrl: e.meetingUrl,
         href: e.sourceUrl,
         ref: null,
+        repeats: false,
       })),
   ].sort((a, b) => a.start - b.start);
 
@@ -80,6 +84,8 @@ export async function NowWidget() {
       items={items}
       drafts={boxes.filter((b) => b.status === "draft").length}
       dueToday={due}
+      date={localDate(now)}
+      note={note}
       tomorrow={{
         date: localDate(tomorrow.start),
         meetings: next.length,

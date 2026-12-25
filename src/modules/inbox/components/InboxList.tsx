@@ -5,9 +5,9 @@ import { useRef, useState, useTransition } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
-  Check,
   ChevronRight,
   Inbox,
+  ListTree,
   RefreshCw,
   Trash2,
   Zap,
@@ -17,6 +17,8 @@ import { act } from "@/core/ui/feedback";
 import { useLiveEvents } from "@/core/ui/useLiveEvents";
 import { captureToInbox, deleteInboxItem, retryTriage } from "../actions";
 import type { InboxItem, InboxStatus } from "../schema";
+import { dumpLines, type DumpProject } from "../split";
+import { SortDump } from "./SortDump";
 
 const STATUS_META: Record<
   InboxStatus,
@@ -38,49 +40,76 @@ function groupOf(status: InboxStatus): Group {
   return "flight"; // new · triaging · triaged
 }
 
-function CaptureBox() {
+function CaptureBox({ projects }: { projects: DumpProject[] }) {
   const [pending, startTransition] = useTransition();
+  const [lines, setLines] = useState(0);
+  const [dump, setDump] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const clear = (rest = "") => {
+    if (ref.current) ref.current.value = rest;
+    setLines(rest ? rest.split("\n").length : 0);
+    setDump(null);
+  };
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        const v = ref.current?.value.trim();
-        if (!v || pending) return;
-        startTransition(async () => {
-          const r = await act(() => captureToInbox(v), { failed: "Couldn't capture to the inbox" });
-          if (!r.ok) return;
-          if (ref.current) ref.current.value = "";
-        });
-      }}
-      className="glass mb-4 flex items-start gap-3 rounded-2xl p-3 focus-within:glass-edge"
-    >
-      <Inbox className="mt-1 size-5 shrink-0 text-solar" />
-      <textarea
-        ref={ref}
-        rows={1}
-        autoFocus
-        onKeyDown={(e) => {
-          // Dump-and-move-on: Enter submits, Shift+Enter makes a newline.
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            e.currentTarget.form?.requestSubmit();
-          }
+    <div className="mb-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const v = ref.current?.value.trim();
+          if (!v || pending) return;
+          startTransition(async () => {
+            const r = await act(() => captureToInbox(v), { failed: "Couldn't capture to the inbox" });
+            if (r.ok) clear();
+          });
         }}
-        placeholder="Dump anything — a to-do, an idea, a link, 'call dan tuesday 3pm'… AI files it for you."
-        className="min-h-10 flex-1 resize-y bg-transparent text-sm leading-relaxed text-ink outline-none placeholder:text-ink-faint"
-        disabled={pending}
-      />
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center gap-2 rounded-lg bg-solar/15 px-4 py-2 font-mono text-[11px] uppercase tracking-widest text-solar transition hover:bg-solar/25 disabled:opacity-40"
+        className="glass flex items-start gap-3 rounded-2xl p-3 focus-within:glass-edge"
       >
-        <Zap className="size-3.5" />
-        {pending ? "…" : "capture"}
-      </button>
-    </form>
+        <Inbox className="mt-1 size-5 shrink-0 text-solar" />
+        <textarea
+          ref={ref}
+          rows={1}
+          autoFocus
+          onChange={(e) => {
+            const v = e.target.value;
+            setLines(v.includes("\n") ? dumpLines(v).length : 0);
+          }}
+          onKeyDown={(e) => {
+            // Dump-and-move-on: Enter submits, Shift+Enter makes a newline.
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+          aria-label="Capture to the inbox"
+          placeholder="Dump anything — a to-do, an idea, a link, 'call dan tuesday 3pm'… AI files it for you. Paste a list to sort it line by line."
+          className="field-sizing-content max-h-80 min-h-10 flex-1 resize-y bg-transparent text-sm leading-relaxed text-ink outline-none placeholder:text-ink-faint"
+          disabled={pending || dump != null}
+        />
+        {lines > 1 && dump == null && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => setDump(ref.current?.value ?? "")}
+            title="Turn each line into its own item, for you to check first"
+            className="flex shrink-0 items-center gap-2 rounded-lg border border-solar/35 px-4 py-2 font-mono text-[11px] uppercase tracking-widest text-solar transition hover:bg-solar/15 disabled:opacity-40"
+          >
+            <ListTree className="size-3.5" />
+            sort it ({lines})
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={pending || dump != null}
+          title={lines > 1 ? "Save the whole text as one capture" : undefined}
+          className="flex shrink-0 items-center gap-2 rounded-lg bg-solar/15 px-4 py-2 font-mono text-[11px] uppercase tracking-widest text-solar transition hover:bg-solar/25 disabled:opacity-40"
+        >
+          <Zap className="size-3.5" />
+          {pending ? "…" : "capture"}
+        </button>
+      </form>
+      {dump != null && <SortDump text={dump} projects={projects} onCancel={() => setDump(null)} onDone={clear} />}
+    </div>
   );
 }
 
@@ -217,7 +246,7 @@ function GroupHeader({
   );
 }
 
-export function InboxList({ items }: { items: InboxItem[] }) {
+export function InboxList({ items, projects }: { items: InboxItem[]; projects: DumpProject[] }) {
   const [, startTransition] = useTransition();
   useLiveEvents(["inbox_changed"]);
   const [showCompleted, setShowCompleted] = useState(false); // collapsed by default
@@ -237,7 +266,7 @@ export function InboxList({ items }: { items: InboxItem[] }) {
 
   return (
     <div className="max-w-3xl">
-      <CaptureBox />
+      <CaptureBox projects={projects} />
       {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/6 py-14 text-center font-mono text-[10px] uppercase tracking-widest text-ink-faint">
           inbox zero — nice

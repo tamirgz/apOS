@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/core/db/client";
 import { calendarEvents } from "@/modules/calendar/schema";
 import { ACTIVE_STATUSES, OPEN_STATUSES, priorityRank, tasks } from "@/modules/tasks/schema";
 import { identifierOf, inLiveProject, projectKeyMap } from "@/modules/tasks/core";
 import { projects } from "@/modules/projects/schema";
+import { getDayNote, type DayNoteView } from "./day-notes";
 import { boxLength, capacity, workWindow, type Candidate, type Interval } from "./draft-day";
 import { attentionItems, timeboxes, type Timebox, type TimeboxKind } from "./schema";
 import { getTimeboxSettings, type TimeboxSettings } from "./timebox-settings";
@@ -61,6 +62,8 @@ export interface PlanDay {
   dueMore: number;
   mine: PlanCandidate[];
   needs: PlanCandidate[];
+  /** The day's top three and how it closed. */
+  note: DayNoteView;
   /**
    * Minutes before the work shutdown, for the time bar: free (not in a meeting),
    * boxed, short buffers between things, and the unboxed rest.
@@ -132,13 +135,13 @@ export async function busyOn(day: Date): Promise<{ busy: BusyBlock[]; allDay: { 
   };
 }
 
-/** The day's boxes, except dropped ones. */
+/** The day's boxes, except dropped ones and those carried to another day. */
 export async function boxesOn(day: Date): Promise<Timebox[]> {
   const { start, end } = dayRange(day);
   return db
     .select()
     .from(timeboxes)
-    .where(and(gte(timeboxes.startAt, start), lt(timeboxes.startAt, end), ne(timeboxes.status, "dropped")))
+    .where(and(gte(timeboxes.startAt, start), lt(timeboxes.startAt, end), notInArray(timeboxes.status, ["dropped", "pushed"])))
     .orderBy(asc(timeboxes.startAt));
 }
 
@@ -257,6 +260,7 @@ export async function getPlanDay(dayParam?: string | null): Promise<PlanDay> {
       mine: true,
       boxed: boxedCards.has(c.id),
     })),
+    note: await getDayNote(localDate(day)),
     capacity: { free, boxed, buffers, unboxed: Math.max(0, free - boxed - buffers) },
   };
 }

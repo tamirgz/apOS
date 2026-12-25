@@ -19,7 +19,10 @@
     "test:timebox": "tsx --env-file=.env.local scripts/test-timebox-sync.mts",
     "test:draft": "tsx scripts/test-draft-day.mts",
     "test:ship": "bash scripts/test-ship-hooks.sh",
-    "test:commits": "tsx scripts/test-commit-log.mts"
+    "test:commits": "tsx scripts/test-commit-log.mts",
+    "test:when": "tsx scripts/test-when.mts",
+    "test:planner": "tsx scripts/test-planner.mts",
+    "test:inbox-split": "tsx scripts/test-inbox-split.mts"
   },
   "dependencies": {
     "3d-force-graph": "^1.80.0",

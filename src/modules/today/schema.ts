@@ -135,6 +135,9 @@ export const timeboxes = pgTable(
     syncState: text("sync_state", { enum: ["pending", "synced", "error"] })
       .notNull()
       .default("pending"),
+    /** The rule that made this box, and the day it stands for (kept when the box is moved). */
+    repeatId: uuid("repeat_id"),
+    repeatDate: text("repeat_date"),
     /** Where the box was made: in apOS, or directly in Google Calendar. */
     origin: text("origin", { enum: ["apos", "google"] }).notNull().default("apos"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -148,7 +151,72 @@ export const timeboxes = pgTable(
     index("timeboxes_start").on(t.startAt),
     index("timeboxes_status_start").on(t.status, t.startAt),
     uniqueIndex("timeboxes_google_event").on(t.googleEventId),
+    // One box per rule per day, whatever its status: a dropped day stays dropped.
+    uniqueIndex("timeboxes_repeat_day").on(t.repeatId, t.repeatDate),
   ],
 );
 
 export type Timebox = typeof timeboxes.$inferSelect;
+
+/** "Deep work every Sun–Thu at 9" — a rule the user wrote. Its days become ordinary boxes (see ./repeats). */
+export const timeboxRepeats = pgTable("timebox_repeats", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  kind: text("kind", { enum: TIMEBOX_KINDS }).notNull().default("personal"),
+  /** Weekdays, 0 = Sunday. */
+  days: jsonb("days").$type<number[]>().notNull(),
+  /** Local "HH:MM". */
+  startTime: text("start_time").notNull(),
+  minutes: integer("minutes").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type TimeboxRepeat = typeof timeboxRepeats.$inferSelect;
+
+/** One of the day's three: a work item, an attention card, or plain words. */
+export interface TopItem {
+  id: string;
+  title: string;
+  /** "task:<uuid>" | "attention:<uuid>" — absent for plain words. */
+  ref?: string;
+  /** Only for plain words; a work item or card carries its own state. */
+  done?: boolean;
+}
+
+/** What the user decided about a day: its top three, and the line that closed it. */
+export const dayNotes = pgTable("day_notes", {
+  /** Local "YYYY-MM-DD". */
+  date: text("date").primaryKey(),
+  top: jsonb("top").$type<TopItem[]>().notNull().default([]),
+  closingLine: text("closing_line"),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type DayNote = typeof dayNotes.$inferSelect;
+
+export interface GoalStep {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+/** A quarter's goal, in the user's words. Agents never write here. */
+export const quarterGoals = pgTable(
+  "quarter_goals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** "2027-Q1" */
+    quarter: text("quarter").notNull(),
+    title: text("title").notNull(),
+    steps: jsonb("steps").$type<GoalStep[]>().notNull().default([]),
+    /** The product milestone it rides on, if any (tasks.milestones). */
+    milestoneId: uuid("milestone_id"),
+    status: text("status", { enum: ["open", "done", "dropped"] }).notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("quarter_goals_quarter").on(t.quarter)],
+);
+
+export type QuarterGoal = typeof quarterGoals.$inferSelect;

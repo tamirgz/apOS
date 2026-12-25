@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { db, sql } from "@/core/db/client";
 import { requestTimeboxSync } from "@/modules/calendar/timebox-sync";
 import { tasks } from "@/modules/tasks/schema";
-import { draftDay, endModeFor } from "./draft-day";
+import { atTime, draftDay, endModeFor, firstSlot } from "./draft-day";
 import { draftCandidates, draftIdsOn, getPlanDay, ME, parseDay, taskKind } from "./plan";
 import { attentionItems, TIMEBOX_KINDS, timeboxes, type TimeboxKind } from "./schema";
 
@@ -41,6 +41,8 @@ export async function createBox(input: {
   kind?: TimeboxKind;
   /** "task:<uuid>" | "attention:<uuid>" | undefined for a free-text box. */
   ref?: string;
+  /** The user named the day and time outside the Plan screen: no draft step. */
+  locked?: boolean;
 }) {
   const [refKind, refId] = input.ref?.split(":") ?? [];
   let title = input.title?.trim() ?? "";
@@ -77,12 +79,28 @@ export async function createBox(input: {
       endAt: new Date(input.startAt.getTime() + minutes * MIN),
       kind,
       endMode: endModeFor(kind),
-      status: "draft",
+      status: input.locked ? "planned" : "draft",
     })
     .returning({ id: timeboxes.id });
   if (taskId) await claimForMe(taskId);
-  await changed(false);
+  await changed(!!input.locked);
   return { id: box.id };
+}
+
+/** A draft at the first free slot of another day, for a sentence that names a day but no time. */
+export async function createBoxOn(date: string, input: { title: string; minutes: number; kind?: TimeboxKind }) {
+  const plan = await getPlanDay(date);
+  const day = parseDay(plan.date);
+  const open = atTime(day, plan.settings.start);
+  const slot = firstSlot(
+    input.minutes,
+    plan.isToday ? new Date(Math.max(open.getTime(), Date.now())) : open,
+    atTime(day, plan.settings.end),
+    [...plan.busy, ...plan.boxes.map((b) => ({ start: b.startAt, end: b.endAt }))],
+  );
+  if (!slot) return { error: "That day has no free time that long" };
+  const made = await createBox({ ...input, startAt: slot.start });
+  return "error" in made ? made : { ...made, startAt: slot.start };
 }
 
 export async function updateBox(

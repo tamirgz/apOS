@@ -7,6 +7,9 @@ import { ArrowUpRight, Video } from "lucide-react";
 import { act } from "@/core/ui/feedback";
 import { cn } from "@/core/ui/cn";
 import { useLiveEvents } from "@/core/ui/useLiveEvents";
+import { CloseDay } from "@/modules/today/components/CloseDay";
+import { TopThree } from "@/modules/today/components/TopThree";
+import type { DayNoteView } from "@/modules/today/day-notes";
 import { dur, HATCH, hhmm, pad, tint } from "@/modules/today/components/DayTimeline";
 import { atTime, capacity, workWindow } from "@/modules/today/draft-day";
 import { updateBox } from "@/modules/today/timebox-actions";
@@ -29,6 +32,8 @@ export interface NowItem {
   href: string | null;
   /** "ETHOS-12" for a box on a work item. */
   ref: string | null;
+  /** Comes from a repeating box. */
+  repeats: boolean;
 }
 
 const MIN = 60_000;
@@ -71,6 +76,8 @@ export function NowStrip({
   drafts,
   dueToday,
   tomorrow,
+  date,
+  note,
 }: {
   serverNow: number;
   settings: TimeboxSettings;
@@ -78,6 +85,9 @@ export function NowStrip({
   drafts: number;
   dueToday: number;
   tomorrow: { date: string; meetings: number; firstAt: number | null; boxed: number };
+  /** Today, "YYYY-MM-DD". */
+  date: string;
+  note: DayNoteView;
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -87,7 +97,8 @@ export function NowStrip({
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  useLiveEvents(["calendar_changed"]);
+  useLiveEvents(["calendar_changed", "work_changed"]);
+  const [closing, setClosing] = useState(false);
 
   const day = new Date(now);
   const dayStart = atTime(day, settings.start).getTime();
@@ -167,19 +178,24 @@ export function NowStrip({
         tone="var(--color-solar)"
         label={boxDay ? `after shutdown · ${settings.workEnd}` : "no boxes today"}
         title={
-          boxes.length === 0
+          note.closed
+            ? "Day closed"
+            : boxes.length === 0
             ? boxDay
               ? "Work day over"
               : "Not a box day"
             : `Day done — ${done ? `${done} of ${boxes.length}` : boxes.length} ${boxes.length === 1 ? "box" : "boxes"}${done ? " done" : ""}`
         }
-        line={`Tomorrow: ${tomorrow.meetings} ${tomorrow.meetings === 1 ? "meeting" : "meetings"}${
+        line={`${note.closed && note.closingLine ? `${note.closingLine} · ` : ""}Tomorrow: ${tomorrow.meetings} ${tomorrow.meetings === 1 ? "meeting" : "meetings"}${
           tomorrow.firstAt ? `, first at ${hhmm(tomorrow.firstAt)}` : ""
         } · ${tomorrow.boxed ? `${tomorrow.boxed} boxed` : "nothing boxed"}`}
       >
         <Link href={`/m/today/plan/${tomorrow.date}`} className={BTN_PRI}>
           Plan tomorrow →
         </Link>
+        <button type="button" className={BTN} aria-expanded={closing} onClick={() => setClosing((v) => !v)}>
+          {note.closed ? "Edit the close" : "Close the day"}
+        </button>
       </State>
     );
   } else if (boxes.length === 0) {
@@ -238,6 +254,10 @@ export function NowStrip({
     );
   }
 
+  // What the user set out to do today: boxes, and the top three.
+  const goal = boxes.length + note.top.length;
+  const met = boxes.filter((b) => b.done).length + note.top.filter((t) => t.done).length;
+
   const boxesLeft = ahead.filter((i) => i.kind === "box").length + (cur?.kind === "box" ? 1 : 0);
   const meetingsLeft = ahead.filter((i) => i.kind === "event").length + (cur?.kind === "event" ? 1 : 0);
 
@@ -276,8 +296,48 @@ export function NowStrip({
           </div>
         </div>
       </div>
+      {closing && (
+        <CloseDay
+          date={date}
+          days={settings.days}
+          note={note}
+          boxes={boxes.filter((b) => !b.done).map((b) => ({ id: b.id, title: b.title, start: b.start, end: b.end, repeats: b.repeats }))}
+          onClose={() => setClosing(false)}
+        />
+      )}
+      {goal > 0 && (
+        <div className="flex items-center gap-4 border-t border-white/6 px-5 py-2.5">
+          <Ring done={met} of={goal} />
+          {note.top.length > 0 ? (
+            <TopThree date={date} top={note.top} />
+          ) : (
+            <Link href="/m/today/plan" className="text-[13px] text-ink-faint transition hover:text-ink">
+              Pick today&apos;s top three →
+            </Link>
+          )}
+        </div>
+      )}
       {boxDay && <Ribbon items={items} from={dayStart} to={shutdown} now={now} />}
     </div>
+  );
+}
+
+/** How much of the day's plan is done: boxes and the top three together. */
+function Ring({ done, of }: { done: number; of: number }) {
+  const r = 11;
+  const c = 2 * Math.PI * r;
+  return (
+    <span data-testid="day-ring" title={`${done} of ${of} done: boxes and top three`} className="flex shrink-0 items-center gap-2">
+      <svg viewBox="0 0 28 28" className="size-7 -rotate-90" aria-hidden>
+        <circle cx="14" cy="14" r={r} fill="none" strokeWidth="3.5" className="stroke-white/8" />
+        {done > 0 && (
+          <circle cx="14" cy="14" r={r} fill="none" strokeWidth="3.5" strokeLinecap="round" className="stroke-plasma transition-[stroke-dashoffset] duration-500" strokeDasharray={c} strokeDashoffset={c * (1 - done / of)} />
+        )}
+      </svg>
+      <span className="font-mono text-[11px] tabular-nums text-ink-dim">
+        {done}/{of}
+      </span>
+    </span>
   );
 }
 

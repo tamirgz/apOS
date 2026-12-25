@@ -1,7 +1,7 @@
 "use client";
 
 import { act } from "@/core/ui/feedback";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw, Video } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { useLiveEvents } from "@/core/ui/useLiveEvents";
@@ -9,6 +9,9 @@ import { useNow } from "@/core/ui/useNow";
 import { HATCH, tint } from "@/modules/today/components/DayTimeline";
 import { KIND_META } from "@/modules/today/timebox-kinds";
 import type { TimeboxSettings } from "@/modules/today/timebox-settings";
+import { createRepeat } from "@/modules/today/day-actions";
+import { createBox } from "@/modules/today/timebox-actions";
+import { describeWhen, parseWhen, startOf, toHHMM, typedKind } from "@/modules/today/when";
 import { createEvent, deleteEvent, requestCalendarSync } from "../actions";
 import type { AgendaItem } from "../agenda";
 import { EventDetail } from "./EventDetail";
@@ -74,49 +77,114 @@ const ago = (iso: string, now: number) => {
   return min < 1 ? "just now" : min < 60 ? `${min} min ago` : `${Math.round(min / 60)}h ago`;
 };
 
-function QuickAddEvent() {
+/** "Vendor call Tue 4pm for 45 min": says what it understood, then adds an event or a time box. */
+function QuickAdd() {
   const [pending, startTransition] = useTransition();
-  const titleRef = useRef<HTMLInputElement>(null);
-  const whenRef = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
+  const [as, setAs] = useState<"event" | "box">("event");
+  const now = new Date();
+  const when = text.trim() ? parseWhen(text, now) : null;
+  const box = as === "box" || !!when?.repeat;
+  const at = when && startOf(when, now);
+  // A box needs its time; an event can take a whole day.
+  const missing = !when
+    ? null
+    : !when.title
+      ? "add a name for it"
+      : when.repeat || box
+        ? when.time == null
+          ? "add a time, e.g. “4pm”"
+          : null
+        : !at && !when.day
+          ? "add a day or a time, e.g. “Tue 4pm”"
+          : null;
+
+  const add = () => {
+    if (!when || missing || pending) return;
+    const { title, minutes, repeat, day } = when;
+    startTransition(async () => {
+      const r = await act<unknown>(
+        () => {
+          if (repeat) return createRepeat({ title, days: repeat, startTime: toHHMM(when.time!), minutes: minutes ?? 30, kind: typedKind(title) });
+          if (box) return createBox({ title, startAt: at!, minutes: minutes ?? 30, kind: typedKind(title), locked: true });
+          return createEvent({
+            title,
+            startAt: at ?? day!,
+            endAt: at && minutes ? new Date(at.getTime() + minutes * 60_000) : null,
+            allDay: !at,
+          });
+        },
+        {
+          failed: box ? "Couldn't add the time box" : "Couldn't add the event",
+          done: `Added ${title} — ${describeWhen(when, now)}`,
+        },
+      );
+      if (r.ok) setText("");
+    });
+  };
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        const title = titleRef.current?.value.trim();
-        const when = whenRef.current?.value;
-        if (!title || !when || pending) return;
-        startTransition(async () => {
-          const r = await act(() => createEvent({ title, startAt: new Date(when) }), {
-            failed: "Couldn't add the event",
-          });
-          if (!r.ok) return;
-          if (titleRef.current) titleRef.current.value = "";
-        });
+        add();
       }}
-      className="flex min-w-64 flex-1 items-center gap-2 rounded-lg border border-white/8 bg-white/3 py-0.5 pr-1 pl-2.5 focus-within:border-plasma/40"
+      className="relative flex min-w-64 flex-1 items-center gap-2 rounded-lg border border-white/8 bg-white/3 py-0.5 pr-1 pl-2.5 focus-within:border-plasma/40"
     >
       <CalendarPlus className="size-3.5 shrink-0 text-plasma" />
       <input
-        ref={titleRef}
-        placeholder="New event…"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Vendor call Tue 4pm for 45 min"
+        aria-label="Add to the calendar, in a sentence"
+        aria-describedby="quick-add-read"
+        dir="auto"
         disabled={pending}
         className="h-8 w-0 min-w-12 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-faint"
       />
-      <input
-        ref={whenRef}
-        type="datetime-local"
-        disabled={pending}
-        aria-label="When"
-        className="h-7 rounded-md bg-transparent px-1.5 font-mono text-[11px] text-ink-dim outline-none [color-scheme:dark]"
-      />
       <button
         type="submit"
-        disabled={pending}
+        disabled={pending || !when || !!missing}
         className="rounded-md bg-plasma/15 px-3 py-1 font-mono text-[10px] uppercase tracking-widest text-plasma transition hover:bg-plasma/25 disabled:opacity-40"
       >
         {pending ? "…" : "add"}
       </button>
+      {when && (
+        <div className="absolute inset-x-0 top-[calc(100%+6px)] z-40 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-white/10 bg-panel px-3 py-2 shadow-xl">
+          <p id="quick-add-read" data-testid="quick-add-read" aria-live="polite" className="w-full font-mono text-[11px] leading-relaxed break-words text-ink-dim">
+            {missing ? (
+              <span className="text-solar">{missing}</span>
+            ) : (
+              <>
+                <span className="text-plasma">
+                  {describeWhen(when, now)}
+                  {when.time == null && " · all day"}
+                </span>{" "}
+                · {when.title}
+              </>
+            )}
+          </p>
+          <div role="radiogroup" aria-label="Add it as" className="flex shrink-0 rounded-md border border-white/10">
+            {(["event", "box"] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={(k === "box") === box}
+                disabled={k === "event" && !!when.repeat}
+                title={k === "event" && when.repeat ? "Only time boxes repeat" : undefined}
+                onClick={() => setAs(k)}
+                className={cn(
+                  "px-2.5 py-1 text-xs transition disabled:opacity-35",
+                  (k === "box") === box ? "bg-plasma/15 text-plasma" : "text-ink-faint hover:text-ink",
+                )}
+              >
+                {k === "event" ? "Event" : "Time box"}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </form>
   );
 }
@@ -279,7 +347,7 @@ export function CalendarView({
           >
             {isCurrent ? (view === "week" ? "this week" : "today") : "go to today"}
           </button>
-          <QuickAddEvent />
+          <QuickAdd />
           <div className="flex rounded-lg border border-white/8 p-0.5" role="tablist">
             {(["week", "day"] as const).map((v) => (
               <button

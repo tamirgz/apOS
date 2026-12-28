@@ -136,7 +136,7 @@ export const feedTools: AiToolDef[] = [
   {
     name: "webhooks.create",
     description:
-      "Have apOS POST work-item changes to a URL within a couple of seconds, so a team wakes up instead of polling. An address on this Mac (http://localhost or 127.0.0.1) works at once; any other must be https and stays off until the user switches it on in Settings → Integrations. The body is {type: 'work.changed', webhook, cursor, more, events: [...]}, events exactly as tasks.changes returns them (titles and field names, never notes). Delivered in order and at least once: answer 2xx within 10 s to accept a batch, or the same batch comes again, later each time; drop repeats by event `id`. The answer to this call holds `secret`, shown only now: verify `X-Apos-Signature` = 'sha256=' + HMAC-SHA256(secret, X-Apos-Timestamp + '.' + raw body). Missed something? tasks.changes with the last `cursor` continues from there.",
+      "Have apOS POST work-item changes to a URL within a couple of seconds, so a team wakes up instead of polling. An address on this Mac (http://localhost or 127.0.0.1) works at once; any other must be https and stays off until the user switches it on in Settings → Connections. The body is {type: 'work.changed', webhook, cursor, more, events: [...]}, events exactly as tasks.changes returns them (titles and field names, never notes). Delivered in order and at least once: answer 2xx within 10 s to accept a batch, or the same batch comes again, later each time; drop repeats by event `id`. The answer to this call holds `secret`, shown only now: verify `X-Apos-Signature` = 'sha256=' + HMAC-SHA256(secret, X-Apos-Timestamp + '.' + raw body). Missed something? tasks.changes with the last `cursor` continues from there.",
     input: z.object({
       name: z.string().trim().min(1).max(80).describe("Unique name, e.g. 'ethos-kit wake'"),
       url: z.string().max(2_000),
@@ -181,12 +181,12 @@ export const feedTools: AiToolDef[] = [
   },
   {
     name: "webhooks.resume",
-    description: "Switch a paused webhook on again, for an address on this Mac. Any other address is switched on by the user, in Settings → Integrations.",
+    description: "Switch a paused webhook on again, for an address on this Mac. Any other address is switched on by the user, in Settings → Connections.",
     input: z.object({ name: z.string() }),
     async execute(input, ctx) {
       const w = await findWebhook(ctx, input.name);
       if ("error" in w) return w;
-      if (!isLocal(w.url) && !ctx.userPresent) return { error: "Only the user can switch this one on: Settings → Integrations → Webhooks." };
+      if (!isLocal(w.url) && !ctx.userPresent) return { error: "Only the user can switch this one on: Settings → Connections → Webhooks." };
       await setWebhookActive(ctx.db, w.id, true);
       return { active: w.name };
     },

@@ -1,11 +1,17 @@
+import { asc } from "drizzle-orm";
 import { getSetting } from "@/core/app-settings";
+import { db } from "@/core/db/client";
 import { DEFAULT_HEALTHCHECK_INTERVAL_MIN } from "@/core/health";
 import { INTEGRATIONS } from "@/core/integrations/registry";
+import { timeAgo } from "@/core/ui/time";
+import { projects } from "@/modules/projects/schema";
+import { WAITING_FOR_USER, displayUrl, listWebhooks } from "@/modules/tasks/webhooks";
 import { AuthPanel } from "../components/AuthPanel";
 import { GoogleConnectBanner } from "../components/GoogleConnectBanner";
 import { HealthCheckCard } from "../components/HealthCheckCard";
 import { IntegrationsEditor } from "../components/IntegrationsEditor";
 import { SettingsNav } from "../components/SettingsNav";
+import { WebhooksCard } from "../components/WebhooksCard";
 
 const SERVER_LABELS: Record<string, string> = {
   ollama: "Ollama",
@@ -41,6 +47,28 @@ export async function ConnectionsPage() {
     ok: !!ok,
   }));
 
+  const [hooks, projectRows] = await Promise.all([
+    listWebhooks(db),
+    db.select({ id: projects.id, name: projects.name }).from(projects).orderBy(asc(projects.name)),
+  ]);
+  const webhookRows = hooks.map((h) => ({
+    id: h.id,
+    name: h.name,
+    url: displayUrl(h.url),
+    scope: [
+      h.projectId ? (projectRows.find((p) => p.id === h.projectId)?.name ?? "a deleted project") : "every project",
+      ...(h.ops ? [h.ops.join(", ")] : []),
+      ...(h.toStatuses ? [`moved to ${h.toStatuses.join(" or ")}`] : []),
+    ].join(" · "),
+    active: h.active,
+    pausedReason: h.pausedReason,
+    waiting: !h.active && h.pausedReason === WAITING_FOR_USER,
+    createdBy: h.createdBy,
+    delivered: h.delivered,
+    lastDelivered: h.lastDeliveredAt ? timeAgo(h.lastDeliveredAt) : null,
+    lastError: h.lastError,
+  }));
+
   return (
     <div className="max-w-3xl">
       <SettingsNav />
@@ -49,6 +77,7 @@ export async function ConnectionsPage() {
         <AuthPanel />
         <HealthCheckCard interval={healthInterval} initialStatuses={initialStatuses} />
         <IntegrationsEditor values={values} googleConnected={googleConnected} />
+        <WebhooksCard hooks={webhookRows} projects={projectRows} />
       </div>
     </div>
   );

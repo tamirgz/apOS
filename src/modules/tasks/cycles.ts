@@ -205,29 +205,6 @@ function parseRange(startsAt: Date, endsAt: Date) {
   if (endsAt < startsAt) throw new Error("A cycle must end after it starts");
 }
 
-/** Finished cycles velocity looks back over: recent enough to be this team, enough to even out. */
-const VELOCITY_CYCLES = 4;
-
-export type Velocity = { points: number; items: number; cycles: number };
-
-/**
- * What a project gets done per cycle: the average over its last few finished
- * cycles that had any planned work. Null until one has finished. A cycle of
- * all unestimated items counts as 0 points, which is what `items` is for.
- */
-export function velocityOf(all: CycleSummary[], projectId: string | null): Velocity | null {
-  const past = all
-    .filter((c) => c.projectId === projectId && c.status === "completed" && c.total > 0)
-    .sort((a, b) => b.startsAt.getTime() - a.startsAt.getTime())
-    .slice(0, VELOCITY_CYCLES);
-  if (!past.length) return null;
-  const avg = (f: (c: CycleSummary) => number) => Math.round((past.reduce((n, c) => n + f(c), 0) / past.length) * 10) / 10;
-  return { points: avg((c) => c.pointsDone), items: avg((c) => c.done), cycles: past.length };
-}
-
-/** Points planned beyond what the cycle can hold; 0 when it fits or has no capacity set. */
-export const overCapacity = (c: Pick<CycleSummary, "capacity" | "points">) =>
-  c.capacity === null ? 0 : Math.max(0, Math.round((c.points - c.capacity) * 10) / 10);
 
 export async function createCycle(
   db: Db,

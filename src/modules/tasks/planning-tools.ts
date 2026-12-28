@@ -10,13 +10,30 @@ import type { AiToolDef } from "@/core/modules/types.server";
 import { registerRefs } from "@/core/ai/refs";
 import { FEATURE_STATUSES, features, projects } from "@/modules/projects/schema";
 import { planFields, planOf } from "./cycle-history";
-import { createCycle, cycleGhosts, cycleStatus, ghostCount, deleteCycle, listCycles, rollOverCycle, updateCycle } from "./cycles";
+import { type CycleSummary, createCycle, cycleGhosts, cycleStatus, ghostCount, deleteCycle, listCycles, overCapacity, rollOverCycle, updateCycle, velocityOf } from "./cycles";
 import { identifierOf, projectKeyMap } from "./core";
 import { actorOf, resolveCycle, resolveFeature, resolveProject } from "./tools";
 import { cycles, isClosed, TASK_STATUSES, tasks } from "./schema";
 import { WEEK_START, WEEKDAY_LABELS } from "@/core/work-week";
 
 const dateOrNull = (s: string | undefined) => (s === undefined ? undefined : s ? new Date(s) : null);
+const CAPACITY = z
+  .number()
+  .min(0)
+  .max(10_000)
+  .describe("Points this cycle can hold (the estimates' unit). Compare with `velocity` from cycles.list: what recent cycles really finished.");
+
+/** Points planned against what the cycle can hold, and what this project's cycles usually finish. */
+const loadFields = (c: CycleSummary, all: CycleSummary[]) => {
+  const over = overCapacity(c);
+  return {
+    capacity: c.capacity,
+    points: c.points,
+    pointsDone: c.pointsDone,
+    ...(over ? { overCapacityBy: over } : {}),
+    velocity: velocityOf(all, c.projectId),
+  };
+};
 const errorOf = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
 
 /**
@@ -59,7 +76,7 @@ export const planningTools: AiToolDef[] = [
   {
     name: "cycles.list",
     description:
-      "List cycles (time-boxed sprints) with their dates, status (upcoming / current / completed), progress and `ghosts` — how many members distort the figures (cycles.get names them). Plan figures: `planned` = items the cycle held at the end of its first day, less those cancelled by its end, `plannedDone` = of those, done inside its window, `ratio` = plannedDone ÷ planned (0–1), `plannedCancelled` (planned, cancelled by the cycle's end — de-scoped, so not in `planned`), `added` / `addedDone` = joined after that, `carriedOver` / `carriedTo` = planned, not done, moved on to a later cycle. `historyComplete: false` = the item history can't rebuild what it held at its start; every plan figure is then null. Each comes back with a `ref` (c1…) for cycles.get / tasks.create / tasks.update / cycles.update.",
+      "List cycles (time-boxed sprints) with their dates, status (upcoming / current / completed), progress and `ghosts` — how many members distort the figures (cycles.get names them). Plan figures: `planned` = items the cycle held at the end of its first day, less those cancelled by its end, `plannedDone` = of those, done inside its window, `ratio` = plannedDone ÷ planned (0–1), `plannedCancelled` (planned, cancelled by the cycle's end — de-scoped, so not in `planned`), `added` / `addedDone` = joined after that, `carriedOver` / `carriedTo` = planned, not done, moved on to a later cycle. `historyComplete: false` = the item history can't rebuild what it held at its start; every plan figure is then null. Load: `capacity` = points it can hold (null = not set), `points` planned, `overCapacityBy` when it doesn't fit, `velocity` = average points and items its project finished per cycle over the last few completed ones (null until one completes) — plan to that. Each comes back with a `ref` (c1…) for cycles.get / tasks.create / tasks.update / cycles.update.",
     input: z.object({
       project: z.string().optional().describe("Project NAME or key: its cycles plus cross-project ones; omit for all"),
       include: z.enum(["open", "all"]).default("open").describe("'open' (default) skips completed cycles"),
@@ -67,7 +84,8 @@ export const planningTools: AiToolDef[] = [
     async execute(input, ctx) {
       const p = await resolveProject(ctx, input.project);
       if (p && "error" in p) return p;
-      const rows = (await listCycles(ctx.db)).filter(
+      const all = await listCycles(ctx.db);
+      const rows = all.filter(
         (c) => (!p || !c.projectId || c.projectId === p.id) && (input.include === "all" || c.status !== "completed"),
       );
       return registerRefs(
@@ -84,6 +102,7 @@ export const planningTools: AiToolDef[] = [
           crossProject: !c.projectId,
           items: c.total,
           done: c.done,
+          ...loadFields(c, all),
           ghosts: c.ghosts,
           ...planFields(c.plan),
         })),
@@ -109,6 +128,8 @@ export const planningTools: AiToolDef[] = [
         projectKeyMap(ctx.db),
       ]);
       if (!c) return { error: "cycle not found" };
+      const all = await listCycles(ctx.db);
+      const summary = all.find((x) => x.id === c.id);
       const [project] = c.projectId ? await ctx.db.select({ name: projects.name }).from(projects).where(eq(projects.id, c.projectId)) : [];
       const counted = members.filter((m) => m.status !== "cancelled");
       const done = counted.filter((m) => isClosed(m.status));
@@ -125,8 +146,7 @@ export const planningTools: AiToolDef[] = [
         endsAt: c.endsAt,
         items: counted.length,
         done: done.length,
-        points: counted.reduce((n, m) => n + (m.estimate ?? 0), 0),
-        pointsDone: done.reduce((n, m) => n + (m.estimate ?? 0), 0),
+        ...(summary ? loadFields(summary, all) : {}),
         ...planFields(await planOf(ctx.db, c)),
         byStatus: Object.fromEntries(TASK_STATUSES.map((s) => [s, members.filter((m) => m.status === s).length]).filter(([, n]) => n)),
         ghosts: {
@@ -148,6 +168,7 @@ export const planningTools: AiToolDef[] = [
       startsAt: z.string().describe("Start date, ISO 8601 — a Sunday"),
       endsAt: z.string().describe("End date, ISO 8601"),
       goal: z.string().optional().describe("What the cycle commits to — its outcome (markdown)"),
+      capacity: CAPACITY.optional(),
       project: z.string().optional().describe("Project NAME or key; omit for the focused project, or a cross-project cycle"),
     }),
     async execute(input, ctx) {
@@ -156,7 +177,7 @@ export const planningTools: AiToolDef[] = [
       const p = await resolveProject(ctx, input.project);
       if (p && "error" in p) return p;
       try {
-        const c = await createCycle(ctx.db, { name: input.name, startsAt: new Date(input.startsAt), endsAt: new Date(input.endsAt), goal: input.goal, projectId: p?.id ?? null });
+        const c = await createCycle(ctx.db, { name: input.name, startsAt: new Date(input.startsAt), endsAt: new Date(input.endsAt), goal: input.goal, capacity: input.capacity, projectId: p?.id ?? null });
         const [row] = registerRefs(ctx, "cycle", "c", [{ id: c.id, name: c.name, status: cycleStatus(c) }]);
         return { created: { ...row, ...(c.goal ? { goal: c.goal } : {}) } };
       } catch (e) {
@@ -173,6 +194,7 @@ export const planningTools: AiToolDef[] = [
       startsAt: z.string().optional().describe("ISO 8601"),
       endsAt: z.string().optional().describe("ISO 8601"),
       goal: z.string().optional().describe("What the cycle commits to (markdown); empty string clears it"),
+      capacity: CAPACITY.nullable().optional().describe("Points this cycle can hold; null clears it"),
       project: z.string().optional().describe("Project NAME or key — picks among same-named or 'current' cycles"),
     }),
     async execute(input, ctx) {
@@ -188,6 +210,7 @@ export const planningTools: AiToolDef[] = [
           startsAt: input.startsAt ? new Date(input.startsAt) : undefined,
           endsAt: input.endsAt ? new Date(input.endsAt) : undefined,
           goal: input.goal,
+          capacity: input.capacity,
         });
         return { updated: true };
       } catch (e) {

@@ -9,6 +9,7 @@ import { sql } from "@/core/db/client";
 import { getProjectCockpit, getProjectTasks } from "./queries";
 import { boundProjectId, resolveProjectByName } from "./subject";
 import { usableRepoPath } from "./repo";
+import { attachRepo, checkRepo, findProjectsByRepo, publicRepo } from "./repo-link";
 import { sameMove, STALE_ADVICE_DAYS } from "./advice";
 import { projectFiles, projects, PROJECT_HEALTHS, PROJECT_STATUSES } from "./schema";
 import { isClosed } from "../tasks/schema";
@@ -154,8 +155,15 @@ export const projectTools: AiToolDef[] = [
         .string()
         .optional()
         .describe("One-line summary of the project's goal"),
+      repo: z.string().optional().describe("Attach this repo now: a git folder on this Mac (absolute path) or an https/ssh git address"),
     }),
     async execute(input, { db }) {
+      const repo = input.repo ? checkRepo(input.repo) : null;
+      if (repo && "error" in repo) return repo;
+      if (repo) {
+        const [taken] = await findProjectsByRepo(db, repo.url);
+        if (taken) return { error: `That repo already belongs to project "${taken.name}" (${taken.key}); use that project` };
+      }
       const [row] = await db
         .insert(projects)
         .values({
@@ -165,7 +173,8 @@ export const projectTools: AiToolDef[] = [
         .returning();
       // The key prefixes its work-item identifiers (KEY-12) — derive it now so callers can use it.
       const key = await ensureProjectKey(db, row.id);
-      return { created: { id: row.id, name: row.name, key } };
+      if (repo) await attachRepo(db, row.id, repo.url);
+      return { created: { id: row.id, name: row.name, key, ...(repo ? { repo: repo.url } : {}) } };
     },
   },
   {
@@ -181,6 +190,7 @@ export const projectTools: AiToolDef[] = [
         key: p.key,
         status: p.status,
         goal: p.goal,
+        repo: publicRepo(p.repoUrl),
         nextAction: p.nextAction,
         nextActionSource: p.nextActionSource,
         health: p.resolvedHealth.health,
@@ -426,6 +436,51 @@ export const projectTools: AiToolDef[] = [
               : `Record projects.setHealth for '${it.name}', then call projects.focusNext.`,
         }),
       };
+    },
+  },
+  {
+    name: "projects.find",
+    description:
+      "Which project does a repo belong to? Give `path` (any folder inside it, a worktree included) or `repo` (its git address, any spelling: https, ssh, owner/name). Without either it uses the folder this session runs in. " +
+      "Returns the project's name and key to use with every other tool, or `project: null` when no project has that repo — attach it with projects.setRepo.",
+    input: z.object({
+      path: z.string().optional().describe("Absolute folder path; subfolders and git worktrees are recognised"),
+      repo: z.string().optional().describe("Git address, e.g. https://github.com/owner/name or owner/name"),
+    }),
+    async execute(input, { db }) {
+      const ref = input.path ?? input.repo ?? process.env.APOS_CALLER_CWD;
+      if (!ref?.trim()) return { error: "Give path or repo" };
+      const found = await findProjectsByRepo(db, ref);
+      if (!found.length) return { project: null, lookedFor: publicRepo(ref), hint: "No project has this repo. projects.setRepo attaches it to one; projects.list shows them all." };
+      const out = await Promise.all(
+        found.map(async (p) => ({ name: p.name, key: p.key ?? (await ensureProjectKey(db, p.id)), status: p.status, repo: publicRepo(p.repoUrl), matchedBy: p.matchedBy })),
+      );
+      // Two projects on one repo is a real case (a product and its rewrite): the caller must choose.
+      return out.length === 1 ? { project: out[0] } : { project: null, ambiguous: out, hint: "Several projects share this repo; pick one by name." };
+    },
+  },
+  {
+    name: "projects.setRepo",
+    description:
+      "Attach a repo to a project, so projects.find recognises it, commits link to its items, and a merge can finish them. apOS copies the repo and never writes to it. A project that already has a different repo is only changed with replace: true.",
+    input: z.object({
+      project: z.string().describe("Project NAME or key"),
+      repo: z.string().describe("A git folder on this Mac (absolute path) or an https/ssh git address without a login in it"),
+      replace: z.boolean().optional().describe("Swap out the repo that is attached now"),
+    }),
+    async execute(input, ctx) {
+      const [byKey] = await ctx.db.select({ id: projects.id }).from(projects).where(eq(projects.key, input.project.trim().toUpperCase()));
+      const p = byKey ?? (await resolveProjectByName(ctx, input.project));
+      if ("error" in p) return p;
+      const repo = checkRepo(input.repo);
+      if ("error" in repo) return repo;
+      const [row] = await ctx.db.select({ name: projects.name, repoUrl: projects.repoUrl }).from(projects).where(eq(projects.id, p.id));
+      if (row?.repoUrl?.trim() === repo.url) return { unchanged: { project: row.name, repo: publicRepo(repo.url) } };
+      const other = (await findProjectsByRepo(ctx.db, repo.url)).find((x) => x.id !== p.id);
+      if (other) return { error: `That repo already belongs to project "${other.name}" (${other.key})` };
+      if (row?.repoUrl?.trim() && !input.replace) return { error: `"${row.name}" already has a repo (${publicRepo(row.repoUrl)}). Pass replace: true to change it.` };
+      await attachRepo(ctx.db, p.id, repo.url);
+      return { attached: { project: row.name, repo: publicRepo(repo.url) }, note: "The worker copies it now; commits link within about 10 minutes. The first scan links recent commits and closes nothing." };
     },
   },
   {

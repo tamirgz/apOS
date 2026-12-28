@@ -58,13 +58,21 @@ ok "build succeeded ($SLOT is live from the next web start)"
 
 # --------------------------- DEPLOY (best-effort) --------------------------
 step "Apply DB migrations"
+migrated=""
 if [ -f .env.local ]; then
   DBURL="$(grep -m1 '^DATABASE_URL' .env.local | cut -d= -f2- | tr -d '"')"
-  if DATABASE_URL="$DBURL" pnpm db:migrate; then ok "migrations applied"
+  if DATABASE_URL="$DBURL" pnpm db:migrate; then ok "migrations applied"; migrated=1
   else warn "migrate failed (is OrbStack/Postgres up?) — the app may need it"; fi
 else
   warn ".env.local not found — skipped migrations"
 fi
+
+# Agents run a copy of the committed code, not this folder (see release-tools.sh).
+# After the migrations: the new code may need them, and is checked against them.
+step "Release the agent tools (MCP server and scripts/apos.sh)"
+if [ -z "$migrated" ]; then warn "skipped, because the migrations did not run — agents keep the previous release"
+elif said="$(scripts/release-tools.sh 2>&1)"; then ok "$said"
+else warn "$said"; fi
 
 step "Restart services"
 launchctl kickstart -k "gui/$UID_NUM/com.aios.worker" >/dev/null 2>&1 && ok "worker restarted" || warn "worker restart failed"

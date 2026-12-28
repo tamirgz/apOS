@@ -61,10 +61,26 @@ async function zzProject(name: string, key: string) {
 
 console.log("pure");
 await check("scanMessage: mentions, closes, lists", () => {
-  assert.deepEqual(scanMessage("Fixes ZZA-1, ZZA-2 and ZZB-3"), { mentions: ["ZZA-1", "ZZA-2", "ZZB-3"], closes: ["ZZA-1", "ZZA-2", "ZZB-3"] });
+  assert.deepEqual(scanMessage("Fixes ZZA-1, ZZA-2 and ZZB-3"), { mentions: ["ZZA-1", "ZZA-2", "ZZB-3"], closes: ["ZZA-1", "ZZA-2", "ZZB-3"], skipped: [] });
   assert.deepEqual(scanMessage("refs ZZA-1; resolved ZZA-004").closes, ["ZZA-4"]);
   assert.deepEqual(scanMessage("fixes zza-1 lowercase").mentions, []);
   assert.deepEqual(scanMessage("T-1000 is not an item").mentions, []);
+});
+await check("scanMessage: quoting a closing word is not using it", () => {
+  const closes = (m: string) => scanMessage(m).closes;
+  for (const m of [
+    "Closes ZZA-1", "feat: x (Closes ZZA-1)", "Merge branch 'x' (Closes ZZA-1)", "docs: close ZZA-1", "This closes ZZA-1.",
+    "feat: x\n\n- fixes ZZA-1", "Done here. Closes ZZA-1", "this PR closes ZZA-1", "**Closes ZZA-1**", "Fixed: ZZA-1",
+  ])
+    assert.deepEqual(closes(m), ["ZZA-1"], m);
+  for (const m of [
+    'the guide says "Closes ZZA-1" in a message', "document `Closes ZZA-1`", "use “Closes ZZA-1” to finish it", "x\n\n```\nCloses ZZA-1\n```\n",
+    "x\n\n> Closes ZZA-1", "a keyword, e.g. Closes ZZA-1", "this does not close ZZA-1", "never closes ZZA-1",
+  ]) {
+    assert.deepEqual(closes(m), [], m);
+    assert.deepEqual(scanMessage(m).skipped, ["ZZA-1"], m);
+  }
+  assert.deepEqual(scanMessage('says "Closes ZZA-1"\n\nCloses ZZA-1'), { mentions: ["ZZA-1"], closes: ["ZZA-1"], skipped: [] });
 });
 await check("commitUrl: https + ssh remotes, local path → null", () => {
   assert.equal(commitUrl("https://github.com/o/r.git", "abc"), "https://github.com/o/r/commit/abc");

@@ -8,6 +8,8 @@
  *     the item finishes it within one sweep. Only an item of a project that
  *     owns the repo can be closed: another repo quoting "Closes ES-12" (an
  *     example in apOS's own commits) links, never closes.
+ *     Neither does a keyword that is quoted, in a code block, or in a sentence
+ *     about closing ("never write …"): the item gets a note instead.
  *
  * Each sweep fetches the source first (refs only — the clone's checkout is
  * project_repos_sync's), so a merge is seen minutes after it lands, not after
@@ -40,16 +42,45 @@ export interface Commit {
 
 const CLOSE_RE = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[:\s]+((?:[A-Z]{1,5}-\d{1,6}(?:\s*(?:,|and|&)\s*)?)+)/gi;
 
-/** Every identifier a message mentions, and which of them it closes. */
-export function scanMessage(message: string): { mentions: string[]; closes: string[] } {
+/** Code, quoted text and quoted lines talk ABOUT a closing line; they are never one. */
+const withoutQuotes = (message: string) =>
+  message
+    .replace(/(```|~~~)[\s\S]*?(\1|$)/g, " \u0000 ")
+    .replace(/`[^`\n]*`/g, " \u0000 ")
+    .replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, " \u0000 ")
+    .replace(/^\s*>.*$/gm, "");
+
+/** Words before the keyword that make it an example, a condition or a denial. */
+const NOT_AN_ORDER =
+  /(?:\be\.?g|\bi\.?e|\bexamples?|\bsuch as|\blike|\bnot|\bnever|n['’]t|\bcannot|\bwithout|\bif|\bwhen|\bunless|\buntil|\bbefore|\bsay(?:s|ing)?|\bsaid|\bwrit(?:e|es|ing|ten)|\bquot(?:e|es|ed|ing)|\bkeywords?|\bwords?|\bphrases?|\btexts?|\blines?)[\s.,:;–—(\[-]*$/i;
+/** What may stand right before the keyword: nothing, a list marker, punctuation, or a short lead-in ("this PR closes"). */
+const LEAD_IN =
+  /(?:^\s*(?:[-*+•]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?|[.!?;:,()[\]|/+&–—-]\s*|\b(?:this|it|that|which|and|also|now|finally|fully|(?:this|the)\s+(?:pr|pull request|mr|commit|change|merge|branch|patch|work))\s+)[*_]*$/i;
+
+/**
+ * Every identifier a message mentions, which of them it closes, and which it
+ * only TALKS about closing (`skipped`): a closing word counts where it is a
+ * statement of its own, not inside code, a quote, or an example. A message
+ * explaining "write Closes KEY-1" used to finish the item it named.
+ */
+export function scanMessage(message: string): { mentions: string[]; closes: string[]; skipped: string[] } {
   const mentions = [...new Set([...message.matchAll(IDENTIFIER_RE)].map((m) => `${m[1]}-${Number(m[2])}`))]
     // "T-4" is the loose-item key but also far too common in prose ("T-1000", "COVID-19"-ish noise).
     .filter((id) => !id.startsWith(`${LOOSE_KEY}-`));
+  const ids = (list: string) => [...list.toUpperCase().matchAll(IDENTIFIER_RE)].map((id) => `${id[1]}-${Number(id[2])}`);
+  const said = new Set([...message.matchAll(CLOSE_RE)].flatMap((m) => ids(m[1])));
   const closes = new Set<string>();
-  for (const m of message.matchAll(CLOSE_RE)) {
-    for (const id of m[1].toUpperCase().matchAll(IDENTIFIER_RE)) closes.add(`${id[1]}-${Number(id[2])}`);
+  const text = withoutQuotes(message);
+  for (const m of text.matchAll(CLOSE_RE)) {
+    const before = text.slice(text.lastIndexOf("\n", m.index - 1) + 1, m.index);
+    if (NOT_AN_ORDER.test(before) || !LEAD_IN.test(before)) continue;
+    for (const id of ids(m[1])) closes.add(id);
   }
-  return { mentions, closes: mentions.filter((id) => closes.has(id)) };
+  return {
+    mentions,
+    closes: mentions.filter((id) => closes.has(id)),
+    skipped: mentions.filter((id) => said.has(id) && !closes.has(id)),
+  };
 }
 
 const SEP_FIELD = "\x1f";
@@ -128,7 +159,7 @@ export async function applyCommits(
   let closed = 0;
   // Oldest first, so a "reopen then fix again" sequence ends in the right state.
   for (const c of [...commits].reverse()) {
-    const { mentions, closes } = scanMessage(`${c.subject}\n${c.body}`);
+    const { mentions, closes, skipped } = scanMessage(`${c.subject}\n${c.body}`);
     for (const identifier of mentions) {
       const item = await findByIdentifier(db, identifier);
       if (!item) continue;
@@ -144,8 +175,19 @@ export async function applyCommits(
       const own = !!item.projectRef && opts.closeProjectRefs.includes(item.projectRef);
       if (opts.allowClose && own && closes.includes(identifier) && !isClosed(item.status)) {
         await updateWorkItem(db, item.id, { status: "done", completedAt: c.at }, "system:commit");
-        await addComment(db, item.id, `Closed by commit ${short} (${c.author}): ${c.subject}`, "system:commit");
+        const open = (item.acceptance ?? []).filter((a) => !a.done);
+        const unmet = open.length
+          ? `\n\n${open.length} acceptance ${open.length === 1 ? "criterion was" : "criteria were"} still open:\n${open.map((a) => `- ${a.text}`).join("\n")}`
+          : "";
+        await addComment(db, item.id, `Closed by commit ${short} (${c.author}): ${c.subject}${unmet}`, "system:commit");
         closed++;
+      } else if (opts.allowClose && own && skipped.includes(identifier) && !isClosed(item.status)) {
+        await addComment(
+          db,
+          item.id,
+          `Commit ${short} names this item after a closing word, but inside a quote, code, an example or a sentence, so the item stays open. To close it from a commit, put the closing word and the id on a line of their own.`,
+          "system:commit",
+        );
       }
     }
   }

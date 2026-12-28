@@ -42,6 +42,8 @@ import {
   type MilestoneCriterion,
   type Task,
 } from "./schema";
+import { actualsFor } from "./runs";
+import { describeError } from "@/core/ai/invoke-tool";
 
 const RELATION_SIDES = ["blocks", "blocked_by", "relates", "duplicates", "duplicated_by"] as const;
 
@@ -194,19 +196,19 @@ const summary = (t: Task & { identifier: string | null }) => ({
   completedAt: t.completedAt,
   hasParent: !!t.parentId,
   version: t.version,
-  ...(t.acceptance.length ? { acceptance: t.acceptance.map((c) => ({ text: c.text, done: c.done })) } : {}),
+  ...(t.acceptance.length ? { acceptance: t.acceptance.map((c) => ({ text: c.text, done: c.done, ...(c.evidence ? { evidence: c.evidence } : {}) })) } : {}),
   ...(activeClaim(t) ? { claimedBy: t.claimedBy, claimedUntil: t.claimExpiresAt } : {}),
 });
 
 const ACCEPTANCE = z
-  .array(z.union([z.string().min(1), z.object({ text: z.string().min(1), done: z.boolean().optional() })]))
+  .array(z.union([z.string().min(1), z.object({ text: z.string().min(1), done: z.boolean().optional(), evidence: z.string().max(2000).optional().describe("What shows it is met: a link, a commit, a test result") })]))
   .max(30)
   .optional()
   .describe(
     "Optional acceptance criteria — what must be true for the item to count as done, one checkable statement each. When the item is delegated, the Workbench judge rules on every one.",
   );
 
-/** Tool input → criteria; on an update an unchanged text keeps its id and tick. */
+/** Tool input → criteria; on an update an unchanged text keeps its id, tick and evidence. */
 const toAcceptance = (
   input: z.infer<typeof ACCEPTANCE>,
   current: MilestoneCriterion[] = [],
@@ -215,7 +217,8 @@ const toAcceptance = (
     const text = typeof c === "string" ? c : c.text;
     const was = current.find((x) => x.text === text.trim());
     const done = typeof c === "string" ? was?.done : c.done;
-    return { id: was?.id, text, done: done ?? false };
+    const evidence = (typeof c === "string" ? undefined : c.evidence) ?? was?.evidence;
+    return { id: was?.id, text, done: done ?? false, evidence };
   });
 
 const IF_VERSION = z
@@ -290,92 +293,363 @@ async function milestoneNames(ctx: AiToolContext, items: Task[]): Promise<Map<st
   return out;
 }
 
+// ── tasks.list paging ──────────────────────────────────────────────────────
+// Keyset, not offset: items move while a caller pages through hundreds, and an
+// offset would skip one for each that left the earlier pages.
+type ListPlace = { rank: number; place: string; id: string };
+const PRIORITY_ORDER = ["urgent", "high", "medium", "low"];
+const listCursor = (byDate: boolean, r: { priority: string; place: string; id: string }) => {
+  const rank = PRIORITY_ORDER.indexOf(r.priority);
+  return Buffer.from(JSON.stringify([byDate ? "d" : "p", rank < 0 ? 3 : rank, r.place, r.id])).toString("base64url");
+};
+function readListCursor(cursor: string, byDate: boolean): ListPlace | null {
+  try {
+    const [kind, rank, place, id] = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (kind !== (byDate ? "d" : "p") || typeof rank !== "number" || typeof place !== "string") return null;
+    if (!/^[0-9a-f-]{36}$/.test(id) || !(byDate ? !Number.isNaN(Date.parse(place)) : Number.isFinite(Number(place)))) return null;
+    return { rank, place, id };
+  } catch {
+    return null;
+  }
+}
+const afterPlace = (a: ListPlace, byDate: boolean) =>
+  byDate
+    ? sql`(${tasks.completedAt} < ${a.place}::timestamptz or (${tasks.completedAt} = ${a.place}::timestamptz and ${tasks.id} > ${a.id}::uuid))`
+    : sql`(${priorityRank}, ${tasks.sortOrder}, ${tasks.id}) > (${a.rank}::int, ${a.place}::double precision, ${a.id}::uuid)`;
+
+/** On top of the todo state: nothing in the way, and nobody else on it. */
+const readyFilters = (actor: string) => [
+  sql`(${tasks.startAt} is null or ${tasks.startAt} <= now())`,
+  sql`(${tasks.claimedBy} is null or ${tasks.claimExpiresAt} < now() or ${tasks.claimedBy} = ${actor})`,
+  sql`not exists (select 1 from task_relations r join tasks b on b.id = r.from_id
+      where r.to_id = ${tasks.id} and r.kind = 'blocks' and b.status not in ('done', 'cancelled'))`,
+  sql`not exists (select 1 from tasks c where c.parent_id = ${tasks.id} and c.status not in ('done', 'cancelled'))`,
+];
+
+/** The lookups a write needs. A batch passes a memoised set, so 50 items in one cycle resolve it once. */
+const LOOKUPS = { resolveProject, resolveFeature, resolveCycle };
+type Lookups = typeof LOOKUPS;
+function memoLookups(): Lookups {
+  const seen = new Map<string, Promise<unknown>>();
+  const memo = <A extends unknown[], R>(name: string, fn: (ctx: AiToolContext, ...a: A) => Promise<R>) =>
+    (ctx: AiToolContext, ...a: A): Promise<R> => {
+      const key = JSON.stringify([name, ...a]);
+      if (!seen.has(key)) seen.set(key, fn(ctx, ...a));
+      return seen.get(key) as Promise<R>;
+    };
+  return {
+    resolveProject: memo("project", resolveProject),
+    resolveFeature: memo("feature", resolveFeature),
+    resolveCycle: memo("cycle", resolveCycle),
+  };
+}
+
+/**
+ * Done with acceptance criteria still open: said to the caller, not refused —
+ * the user may have dropped one on purpose, and a refusal teaches a model to
+ * tick boxes to get past it (the invented-"blocked" lesson).
+ */
+function openCriteria(item: { acceptance: MilestoneCriterion[] | null }) {
+  const all = item.acceptance ?? [];
+  const open = all.filter((c) => !c.done).map((c) => c.text);
+  if (!open.length) return {};
+  return {
+    warning: `Closed with ${open.length} of ${all.length} acceptance criteria still open. Tell the user which. Tick one only when it is met, or reopen the item.`,
+    openCriteria: open,
+  };
+}
+
+const CREATE_INPUT = z.object({
+  title: z.string().min(1).describe("Short imperative title"),
+  notes: z.string().optional().describe("Extra details (markdown)"),
+  status: z.enum(TASK_STATUSES).default("todo"),
+  priority: z.enum(TASK_PRIORITIES).default("medium"),
+  estimate: z.number().int().min(0).max(100).optional().describe("Size in points (1,2,3,5,8)"),
+  labels: z.array(z.string()).optional(),
+  assignee: z.string().optional().describe("Who is responsible — a person or agent name (free text)"),
+  dueAt: z.string().optional().describe("Due date-time in ISO 8601, if known"),
+  startAt: z.string().optional().describe("Start date in ISO 8601 (with dueAt, its bar on the timeline)"),
+  project: z
+    .string()
+    .optional()
+    .describe("Project/area NAME or key (validated) — never a raw id. Omit to use the focused project; required when none is focused."),
+  feature: z.string().optional().describe("Module (feature) NAME within that project, or its ref from modules.list ('m2')"),
+  cycle: z.string().optional().describe("Cycle NAME, its ref from cycles.list ('c1'), or 'current'"),
+  parent: z.string().optional().describe("Parent item (ref like 't3' or identifier like 'ETHOS-4') to make this a sub-item"),
+  idempotencyKey: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Optional retry key. A repeat create with the same key in the same project returns the first item instead of a duplicate."),
+  acceptance: ACCEPTANCE,
+});
+/** For a batch: a zod default survives .partial(), and would beat the call's own `defaults`. */
+const BATCH_INPUT = CREATE_INPUT.partial().extend({
+  status: z.enum(TASK_STATUSES).optional(),
+  priority: z.enum(TASK_PRIORITIES).optional(),
+});
+const UPDATE_INPUT = z.object({
+  ref: z.string().describe("Ref from tasks.list ('t3') or identifier ('ETHOS-12')"),
+  title: z.string().min(1).optional(),
+  notes: z.string().optional(),
+  status: z.enum(TASK_STATUSES).optional(),
+  priority: z.enum(TASK_PRIORITIES).optional(),
+  estimate: z.number().int().min(0).max(100).nullable().optional(),
+  labels: z.array(z.string()).optional().describe("Replaces the label set"),
+  assignee: z.string().optional().describe("Who is responsible — a person or agent name; empty string unassigns"),
+  acceptance: ACCEPTANCE.describe("Replaces the acceptance criteria (see tasks.create)"),
+  dueAt: z.string().optional().describe("ISO 8601; empty string clears it"),
+  startAt: z.string().optional().describe("ISO 8601; empty string clears it"),
+  project: z
+    .string()
+    .optional()
+    .describe(
+      "MOVES the item to this project (NAME or key) — it is not a filter; omit it to leave the item where it is. Moving gives the item the new project's next identifier. Empty string unfiles it.",
+    ),
+  feature: z.string().optional().describe("Module (feature) NAME in its project or 'm2'; empty string detaches"),
+  cycle: z.string().optional().describe("Cycle NAME, 'c1' or 'current'; empty string takes it out of its cycle"),
+  parent: z.string().optional().describe("Parent item ('t3' / 'ETHOS-4') to nest it under; empty string makes it top-level"),
+  ifVersion: IF_VERSION,
+});
+
+async function createFromInput(ctx: AiToolContext, input: z.infer<typeof CREATE_INPUT>, look: Lookups = LOOKUPS) {
+  const p = await look.resolveProject(ctx, input.project);
+  if (p && "error" in p) return p;
+  let featureRef: string | null = null;
+  if (input.feature) {
+    const f = await look.resolveFeature(ctx, p?.id ?? null, input.feature);
+    if ("error" in f) return f;
+    featureRef = f.ref;
+  }
+  let cycleId: string | null = null;
+  if (input.cycle) {
+    const c = await look.resolveCycle(ctx, p?.id ?? null, input.cycle);
+    if ("error" in c) return c;
+    cycleId = c.id;
+  }
+  let parentId: string | null = null;
+  if (input.parent) {
+    const t = await resolveTask(ctx, input.parent);
+    if ("error" in t) return t;
+    parentId = t.id;
+  }
+  // An unfiled item is invisible to every project's lists; it has only ever
+  // been a caller that forgot `project`. A parent or module still files it.
+  if (!p && !parentId && !featureRef) return { error: "No project: pass project (its NAME or key — projects.list lists them)." };
+  const item = await createWorkItem(
+    ctx.db,
+    {
+      title: input.title,
+      notes: input.notes,
+      status: input.status,
+      priority: input.priority,
+      estimate: input.estimate,
+      labels: input.labels,
+      assignee: input.assignee,
+      dueAt: input.dueAt ? new Date(input.dueAt) : null,
+      startAt: input.startAt ? new Date(input.startAt) : null,
+      projectRef: p ? `projects:${p.id}` : null,
+      featureRef,
+      cycleId,
+      parentId,
+      idempotencyKey: input.idempotencyKey,
+      acceptance: toAcceptance(input.acceptance),
+    },
+    actorOf(ctx),
+  );
+  return {
+    created: { identifier: item.identifier, title: item.title, status: item.status, version: item.version, ...(item.assignee ? { assignee: item.assignee } : {}) },
+    ...(item.status === "done" && !item.deduplicated ? openCriteria(item) : {}),
+    ...(item.deduplicated ? { deduplicated: true } : {}),
+  };
+}
+
+async function updateFromInput(ctx: AiToolContext, input: z.infer<typeof UPDATE_INPUT>, look: Lookups = LOOKUPS) {
+  const t = await resolveTask(ctx, input.ref);
+  if ("error" in t) return t;
+  if (input.status) {
+    const refused = await agentStatusRefusal(ctx, t.id, input.status);
+    if (refused) return refused;
+  }
+  const [cur] = input.acceptance
+    ? await ctx.db.select({ acceptance: tasks.acceptance }).from(tasks).where(eq(tasks.id, t.id))
+    : [];
+  const patch: WorkItemPatch = {
+    title: input.title,
+    notes: input.notes,
+    status: input.status,
+    priority: input.priority,
+    estimate: input.estimate,
+    labels: input.labels,
+    assignee: input.assignee === undefined ? undefined : input.assignee.trim() || null,
+    acceptance: toAcceptance(input.acceptance, cur?.acceptance),
+    dueAt: isoOrNull(input.dueAt),
+    startAt: isoOrNull(input.startAt),
+  };
+  let projectId: string | null | undefined;
+  if (input.project !== undefined) {
+    if (input.project === "") {
+      patch.projectRef = null;
+      projectId = null;
+    } else {
+      const p = await look.resolveProject(ctx, input.project);
+      if (!p || "error" in p) return p ?? { error: "project not found" };
+      patch.projectRef = `projects:${p.id}`;
+      projectId = p.id;
+    }
+  }
+  if (input.feature !== undefined) {
+    if (input.feature === "") patch.featureRef = null;
+    else {
+      if (projectId === undefined) {
+        const [cur] = await ctx.db.select({ projectRef: tasks.projectRef }).from(tasks).where(eq(tasks.id, t.id));
+        projectId = projectIdOfRef(cur?.projectRef);
+      }
+      const f = await look.resolveFeature(ctx, projectId, input.feature);
+      if ("error" in f) return f;
+      patch.featureRef = f.ref;
+    }
+  }
+  if (input.cycle !== undefined) {
+    if (input.cycle === "") patch.cycleId = null;
+    else {
+      if (projectId === undefined) {
+        const [cur] = await ctx.db.select({ projectRef: tasks.projectRef }).from(tasks).where(eq(tasks.id, t.id));
+        projectId = projectIdOfRef(cur?.projectRef);
+      }
+      const c = await look.resolveCycle(ctx, projectId, input.cycle);
+      if ("error" in c) return c;
+      patch.cycleId = c.id;
+    }
+  }
+  if (input.parent !== undefined) {
+    if (input.parent === "") patch.parentId = null;
+    else {
+      const parent = await resolveTask(ctx, input.parent);
+      if ("error" in parent) return parent;
+      if (parent.id === t.id) return { error: "an item can't be its own parent" };
+      patch.parentId = parent.id;
+    }
+  }
+  if (Object.values(patch).every((v) => v === undefined)) return { error: "nothing to update" };
+  const before = await cycleOf(ctx, t.id);
+  const row = await updateWorkItem(ctx.db, t.id, patch, actorOf(ctx), { ifVersion: input.ifVersion });
+  if (row && "error" in row) return conflictResult(ctx, row.current);
+  if (!row) return { error: "work item not found" };
+  return {
+    updated: { identifier: row.identifier, title: row.title, version: row.version, ...(patch.assignee !== undefined ? { assignee: row.assignee } : {}) },
+    ...(input.status === "done" ? openCriteria(row) : {}),
+    ...(await refiled(ctx, row, patch.cycleId !== undefined ? patch.cycleId : before)),
+  };
+}
+
 export const taskTools: AiToolDef[] = [
   {
     name: "tasks.create",
     description:
       "Create a work item. Files under the named project (or the project you are focused on, or its parent's / module's); with none of those it is refused. Returns its identifier (e.g. ETHOS-12).",
+    input: CREATE_INPUT,
+    execute: (input, ctx) => createFromInput(ctx, input),
+  },
+  {
+    name: "tasks.createMany",
+    description:
+      "Create up to 50 work items in one call — a plan, a module's breakdown. Each takes the fields of tasks.create; `defaults` fills in what an item leaves out (project, cycle, module, labels…). Give an item a `key` of your own to point at it from others in the same call: `parent: '#api'` nests under it, `blockedBy: ['#api', 'ETHOS-12']` makes it wait. Items are created in order; one that fails doesn't stop the rest. Returns {created, failed, results} with one result per item, in your order. To make a retry safe give each item an `idempotencyKey`.",
     input: z.object({
-      title: z.string().min(1).describe("Short imperative title"),
-      notes: z.string().optional().describe("Extra details (markdown)"),
-      status: z.enum(TASK_STATUSES).default("todo"),
-      priority: z.enum(TASK_PRIORITIES).default("medium"),
-      estimate: z.number().int().min(0).max(100).optional().describe("Size in points (1,2,3,5,8)"),
-      labels: z.array(z.string()).optional(),
-      assignee: z.string().optional().describe("Who is responsible — a person or agent name (free text)"),
-      dueAt: z.string().optional().describe("Due date-time in ISO 8601, if known"),
-      startAt: z.string().optional().describe("Start date in ISO 8601 (with dueAt, its bar on the timeline)"),
-      project: z
-        .string()
-        .optional()
-        .describe("Project/area NAME or key (validated) — never a raw id. Omit to use the focused project; required when none is focused."),
-      feature: z.string().optional().describe("Module (feature) NAME within that project, or its ref from modules.list ('m2')"),
-      cycle: z.string().optional().describe("Cycle NAME, its ref from cycles.list ('c1'), or 'current'"),
-      parent: z.string().optional().describe("Parent item (ref like 't3' or identifier like 'ETHOS-4') to make this a sub-item"),
-      idempotencyKey: z
-        .string()
+      defaults: BATCH_INPUT.omit({ title: true, idempotencyKey: true, parent: true, acceptance: true }).strict().optional(),
+      items: z
+        .array(
+          BATCH_INPUT.required({ title: true })
+            .extend({
+              key: z.string().regex(/^[\w.-]{1,40}$/).optional().describe("Your own name for this item within this call; others refer to it as '#key'"),
+              blockedBy: z.array(z.string()).max(20).optional().describe("Items that must finish first: '#key' of any item in this call, or an identifier"),
+            })
+            .strict(),
+        )
         .min(1)
-        .max(200)
-        .optional()
-        .describe("Optional retry key. A repeat create with the same key in the same project returns the first item instead of a duplicate."),
-      acceptance: ACCEPTANCE,
+        .max(50),
     }),
     async execute(input, ctx) {
-      const p = await resolveProject(ctx, input.project);
-      if (p && "error" in p) return p;
-      let featureRef: string | null = null;
-      if (input.feature) {
-        const f = await resolveFeature(ctx, p?.id ?? null, input.feature);
-        if ("error" in f) return f;
-        featureRef = f.ref;
+      const keys = input.items.flatMap((i: { key?: string }) => (i.key ? [i.key] : []));
+      const twice = keys.find((k: string, n: number) => keys.indexOf(k) !== n);
+      if (twice) return { error: `Two items have the key "${twice}". Nothing was created.` };
+      const look = memoLookups();
+      const made = new Map<string, string>();
+      const local = (ref: string) => (ref.startsWith("#") ? made.get(ref.slice(1)) : ref);
+      const results: Record<string, unknown>[] = [];
+      for (const { key, blockedBy: _later, ...item } of input.items) {
+        const tag = key ? { key } : {};
+        // A default the item doesn't set; the schema's own defaults come last.
+        const given = Object.fromEntries(Object.entries(item).filter(([, v]) => v !== undefined));
+        const parent = item.parent ? local(item.parent) : undefined;
+        if (item.parent && !parent) {
+          results.push({ ...tag, title: item.title, error: `No parent ${item.parent}: list it before this item, and check it was created.` });
+          continue;
+        }
+        try {
+          const r = await createFromInput(ctx, CREATE_INPUT.parse({ ...input.defaults, ...given, ...(parent ? { parent } : {}) }), look);
+          if ("created" in r && r.created?.identifier && key) made.set(key, r.created.identifier);
+          results.push("created" in r ? { ...tag, ...r.created, ...("deduplicated" in r ? { deduplicated: true } : {}), ...("warning" in r ? { warning: r.warning } : {}) } : { ...tag, title: item.title, ...r });
+        } catch (e) {
+          results.push({ ...tag, title: item.title, error: describeError(e) });
+        }
       }
-      let cycleId: string | null = null;
-      if (input.cycle) {
-        const c = await resolveCycle(ctx, p?.id ?? null, input.cycle);
-        if ("error" in c) return c;
-        cycleId = c.id;
+      // Links last, so an item can wait for one listed after it.
+      for (const [n, item] of input.items.entries()) {
+        const id = results[n].identifier;
+        if (!item.blockedBy?.length || typeof id !== "string") continue;
+        const failed: string[] = [];
+        for (const ref of item.blockedBy) {
+          const to = local(ref);
+          const [a, b] = await Promise.all([resolveTask(ctx, id), to ? resolveTask(ctx, to) : { error: `${ref} wasn't created in this call` }]);
+          if ("error" in a) failed.push(a.error);
+          else if ("error" in b) failed.push(b.error);
+          else await addRelation(ctx.db, a.id, "blocked_by", b.id, actorOf(ctx)).catch((e) => failed.push(`${ref}: ${describeError(e)}`));
+        }
+        if (failed.length) results[n].notLinked = failed;
       }
-      let parentId: string | null = null;
-      if (input.parent) {
-        const t = await resolveTask(ctx, input.parent);
-        if ("error" in t) return t;
-        parentId = t.id;
+      const created = results.filter((r) => !r.error).length;
+      return { created, failed: results.length - created, results };
+    },
+  },
+  {
+    name: "tasks.updateMany",
+    description:
+      "Edit up to 100 work items in one call: move a batch into a cycle, re-prioritise, close what shipped. Each entry takes the fields of tasks.update; or give `refs` and one `set` to apply the same change to all of them. One that fails doesn't stop the rest. Returns {updated, failed, results}, one result per item in your order; an item closed with open acceptance criteria carries a `warning`.",
+    input: z.object({
+      items: z.array(UPDATE_INPUT.strict()).min(1).max(100).optional().describe("One entry per item, each with its own changes"),
+      refs: z.array(z.string()).min(1).max(100).optional().describe("Or: the items that all get `set`"),
+      set: UPDATE_INPUT.omit({ ref: true, ifVersion: true, title: true }).strict().optional(),
+    }),
+    async execute(input, ctx) {
+      if (!!input.items === !!(input.refs && input.set) || (input.items && (input.refs || input.set))) {
+        return { error: "Give either `items`, or `refs` together with `set`." };
       }
-      // An unfiled item is invisible to every project's lists; it has only ever
-      // been a caller that forgot `project`. A parent or module still files it.
-      if (!p && !parentId && !featureRef) return { error: "No project: pass project (its NAME or key — projects.list lists them)." };
-      const item = await createWorkItem(
-        ctx.db,
-        {
-          title: input.title,
-          notes: input.notes,
-          status: input.status,
-          priority: input.priority,
-          estimate: input.estimate,
-          labels: input.labels,
-          assignee: input.assignee,
-          dueAt: input.dueAt ? new Date(input.dueAt) : null,
-          startAt: input.startAt ? new Date(input.startAt) : null,
-          projectRef: p ? `projects:${p.id}` : null,
-          featureRef,
-          cycleId,
-          parentId,
-          idempotencyKey: input.idempotencyKey,
-          acceptance: toAcceptance(input.acceptance),
-        },
-        actorOf(ctx),
-      );
-      return {
-        created: { identifier: item.identifier, title: item.title, status: item.status, version: item.version, ...(item.assignee ? { assignee: item.assignee } : {}) },
-        ...(item.deduplicated ? { deduplicated: true } : {}),
-      };
+      const list: z.infer<typeof UPDATE_INPUT>[] = input.items ?? input.refs.map((ref: string) => ({ ref, ...input.set }));
+      const look = memoLookups();
+      const results: Record<string, unknown>[] = [];
+      for (const item of list) {
+        try {
+          const r = await updateFromInput(ctx, item, look);
+          if ("updated" in r) {
+            const { updated, ...rest } = r;
+            results.push({ ref: item.ref, ...updated, ...rest });
+          } else results.push({ ref: item.ref, ...r });
+        } catch (e) {
+          results.push({ ref: item.ref, error: describeError(e) });
+        }
+      }
+      const updated = results.filter((r) => !r.error).length;
+      return { updated, failed: results.length - updated, results };
     },
   },
   {
     name: "tasks.list",
     description:
       "List work items. Defaults to OPEN items (backlog/todo/doing/review) of the named project, or the focused project, or all. Each comes back with a `ref` (t1…) and an `identifier` (KEY-N) — use either to target it. " +
-      "Filter by module, cycle, milestone (every item it counts: its own, its modules', its nested milestones'), label or assignee; withMilestones adds the milestones each item counts toward.",
+      "Filter by module, cycle, milestone (every item it counts: its own, its modules', its nested milestones'), label or assignee; withMilestones adds the milestones each item counts toward. " +
+      "`ready: true` answers 'what can be started now', most important first. To read everything, page: pass `page: true` and you get {items, total, next} instead of a bare list; pass `next` as `cursor` until it is null.",
     input: z.object({
       status: z
         .enum([...TASK_STATUSES, "open", "all"])
@@ -394,7 +668,19 @@ export const taskTools: AiToolDef[] = [
         .regex(/^\d{4}-\d{2}-\d{2}$/)
         .optional()
         .describe("Only items completed on or after this date (YYYY-MM-DD), newest first — e.g. what got done this week. Combine with status 'done' or 'all'."),
-      limit: z.number().int().min(1).max(100).default(50),
+      priority: z
+        .union([z.enum(TASK_PRIORITIES), z.array(z.enum(TASK_PRIORITIES)).min(1)])
+        .optional()
+        .describe("Only this priority, or any of a list: ['urgent', 'high']"),
+      ready: z
+        .boolean()
+        .default(false)
+        .describe(
+          "Only items that can be started now: in todo (or backlog, with status 'backlog'), every blocker closed, start date not ahead, no open sub-items (those are the work), and not claimed by someone else",
+        ),
+      limit: z.number().int().min(1).max(200).default(50),
+      page: z.boolean().default(false).describe("Return {items, total, next} so nothing is left out unseen"),
+      cursor: z.string().max(400).optional().describe("The `next` of the previous page, with the same filters (implies `page`)"),
       relations: z
         .boolean()
         .default(false)
@@ -439,7 +725,12 @@ export const taskTools: AiToolDef[] = [
           : sql`lower(${tasks.assignee}) = ${assignee.toLowerCase()}`;
       // Only open work can slip; a model that asked for slipping + "all" got a
       // page of done items and reported nothing slipping.
-      const status = input.slipping ? "open" : input.status;
+      const status = input.ready ? (input.status === "backlog" ? "backlog" : "todo") : input.slipping ? "open" : input.status;
+      const byDate = !!input.completedSince;
+      const paged = input.page || !!input.cursor;
+      const after = input.cursor ? readListCursor(input.cursor, byDate) : null;
+      if (input.cursor && !after) return { error: "That `cursor` isn't from a tasks.list page with these filters. Start again with `page: true`." };
+      const priorities = input.priority ? [input.priority].flat() : null;
       const statusFilter =
         status === "all"
           ? undefined
@@ -456,6 +747,8 @@ export const taskTools: AiToolDef[] = [
         milestoneFilter,
         assigneeFilter,
         input.completedSince ? gte(tasks.completedAt, new Date(input.completedSince)) : undefined,
+        priorities ? inArray(tasks.priority, priorities) : undefined,
+        ...(input.ready ? readyFilters(actorOf(ctx)) : []),
         input.slipping
           ? sql`(${tasks.updatedAt} < now() - interval '7 days' and (${tasks.dueAt} < now() or ${tasks.status} in ('doing', 'review')))`
           : undefined,
@@ -473,20 +766,32 @@ export const taskTools: AiToolDef[] = [
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropped from the select on purpose
       const { notes: _notes, ...lean } = getTableColumns(tasks);
       const rows = await ctx.db
-        .select({ ...lean, moduleName: features.name, cycleName: cycles.name })
+        .select({
+          ...lean,
+          moduleName: features.name,
+          cycleName: cycles.name,
+          // The place in the order, exact: a JS Date would lose the microseconds.
+          place: byDate ? sql<string>`${tasks.completedAt}::text` : sql<string>`${tasks.sortOrder}::text`,
+        })
         .from(tasks)
         .leftJoin(features, sql`${tasks.featureRef} = 'features:' || ${features.id}`)
         .leftJoin(cycles, eq(cycles.id, tasks.cycleId))
-        .where(filters.length ? and(...filters) : undefined)
-        .orderBy(...(input.completedSince ? [desc(tasks.completedAt)] : [priorityRank, asc(tasks.sortOrder)]))
-        .limit(input.limit);
-      const keys = await projectKeyMap(ctx.db, projectIdsOf(rows));
+        .where(and(...filters, after ? afterPlace(after, byDate) : undefined))
+        .orderBy(...(byDate ? [desc(tasks.completedAt), asc(tasks.id)] : [priorityRank, asc(tasks.sortOrder), asc(tasks.id)]))
+        .limit(input.limit + 1);
+      // One row more than asked for: that's how a full page knows it isn't the end.
+      const more = rows.length > input.limit;
+      if (more) rows.length = input.limit;
+      const [keys, total] = await Promise.all([
+        projectKeyMap(ctx.db, projectIdsOf(rows)),
+        paged || more ? ctx.db.$count(tasks, and(...filters)) : rows.length,
+      ]);
       const items = rows.map((t) => ({ ...t, notes: null, identifier: identifierOf(t, keys) }));
       const [rels, inMilestones] = await Promise.all([
         input.relations ? blockingRelations(ctx.db, items.map((t) => t.id)) : null,
         input.withMilestones ? milestoneNames(ctx, items) : null,
       ]);
-      return registerRefs(
+      const listed = registerRefs(
         ctx,
         "task",
         "t",
@@ -498,6 +803,15 @@ export const taskTools: AiToolDef[] = [
           ...(rels ? rels.get(t.id) : {}),
         })),
       );
+      const last = rows.at(-1);
+      const next = more && last ? listCursor(byDate, last) : null;
+      if (paged) return { items: listed, total, next };
+      if (next) {
+        (ctx.notices ??= []).push(
+          `This list is cut: it shows ${listed.length} of ${total} matching items. For the rest call tasks.list again with the same filters and cursor "${next}" (that page comes as {items, total, next}).`,
+        );
+      }
+      return listed;
     },
   },
   {
@@ -511,10 +825,11 @@ export const taskTools: AiToolDef[] = [
       const d = await getWorkItem(ctx.db, t.id);
       if (!d) return { error: "work item not found" };
       const fid = d.item.featureRef?.startsWith("features:") ? d.item.featureRef.slice(9) : null;
-      const [[feature], [cycle], inMilestones] = await Promise.all([
+      const [[feature], [cycle], inMilestones, actuals] = await Promise.all([
         fid ? ctx.db.select({ name: features.name }).from(features).where(eq(features.id, fid)) : [],
         d.item.cycleId ? ctx.db.select({ name: cycles.name }).from(cycles).where(eq(cycles.id, d.item.cycleId)) : [],
         milestonesOf(ctx, d.item),
+        actualsFor(ctx.db, [t.id]),
       ]);
       const [item] = registerRefs(ctx, "task", "t", [summary(d.item)]);
       const brief = (a: (typeof d.attachments)[number]) => ({ id: a.id, name: a.name, version: a.version, kind: a.kind, sizeBytes: a.sizeBytes, sha256: a.sha256 });
@@ -525,6 +840,8 @@ export const taskTools: AiToolDef[] = [
         module: feature?.name ?? null,
         cycle: cycle?.name ?? null,
         milestones: inMilestones,
+        // What it really took: recorded runs plus Workbench attempts.
+        actuals: actuals.get(t.id) ?? null,
         parent: d.parent ? { identifier: d.parent.identifier, title: d.parent.title } : null,
         subItems: registerRefs(ctx, "task", "t", d.children.map(summary)),
         // Current state, read from the relations table — not from `activity`,
@@ -600,113 +917,15 @@ export const taskTools: AiToolDef[] = [
       const row = await updateWorkItem(ctx.db, t.id, { status: input.status }, actorOf(ctx), { ifVersion: input.ifVersion });
       if (row && "error" in row) return conflictResult(ctx, row.current);
       if (!row) return { error: "work item not found" };
-      return { updated: { identifier: row.identifier, status: row.status, version: row.version }, ...(await refiled(ctx, row, before)) };
+      return { updated: { identifier: row.identifier, status: row.status, version: row.version }, ...(input.status === "done" ? openCriteria(row) : {}), ...(await refiled(ctx, row, before)) };
     },
   },
   {
     name: "tasks.update",
     description:
       "Edit a work item. Pass only the fields to change. Identify it by its `ref` ('t3') or identifier ('ETHOS-12').",
-    input: z.object({
-      ref: z.string().describe("Ref from tasks.list ('t3') or identifier ('ETHOS-12')"),
-      title: z.string().min(1).optional(),
-      notes: z.string().optional(),
-      status: z.enum(TASK_STATUSES).optional(),
-      priority: z.enum(TASK_PRIORITIES).optional(),
-      estimate: z.number().int().min(0).max(100).nullable().optional(),
-      labels: z.array(z.string()).optional().describe("Replaces the label set"),
-      assignee: z.string().optional().describe("Who is responsible — a person or agent name; empty string unassigns"),
-      acceptance: ACCEPTANCE.describe("Replaces the acceptance criteria (see tasks.create)"),
-      dueAt: z.string().optional().describe("ISO 8601; empty string clears it"),
-      startAt: z.string().optional().describe("ISO 8601; empty string clears it"),
-      project: z
-        .string()
-        .optional()
-        .describe(
-          "MOVES the item to this project (NAME or key) — it is not a filter; omit it to leave the item where it is. Moving gives the item the new project's next identifier. Empty string unfiles it.",
-        ),
-      feature: z.string().optional().describe("Module (feature) NAME in its project or 'm2'; empty string detaches"),
-      cycle: z.string().optional().describe("Cycle NAME, 'c1' or 'current'; empty string takes it out of its cycle"),
-      parent: z.string().optional().describe("Parent item ('t3' / 'ETHOS-4') to nest it under; empty string makes it top-level"),
-      ifVersion: IF_VERSION,
-    }),
-    async execute(input, ctx) {
-      const t = await resolveTask(ctx, input.ref);
-      if ("error" in t) return t;
-      if (input.status) {
-        const refused = await agentStatusRefusal(ctx, t.id, input.status);
-        if (refused) return refused;
-      }
-      const [cur] = input.acceptance
-        ? await ctx.db.select({ acceptance: tasks.acceptance }).from(tasks).where(eq(tasks.id, t.id))
-        : [];
-      const patch: WorkItemPatch = {
-        title: input.title,
-        notes: input.notes,
-        status: input.status,
-        priority: input.priority,
-        estimate: input.estimate,
-        labels: input.labels,
-        assignee: input.assignee === undefined ? undefined : input.assignee.trim() || null,
-        acceptance: toAcceptance(input.acceptance, cur?.acceptance),
-        dueAt: isoOrNull(input.dueAt),
-        startAt: isoOrNull(input.startAt),
-      };
-      let projectId: string | null | undefined;
-      if (input.project !== undefined) {
-        if (input.project === "") {
-          patch.projectRef = null;
-          projectId = null;
-        } else {
-          const p = await resolveProject(ctx, input.project);
-          if (!p || "error" in p) return p ?? { error: "project not found" };
-          patch.projectRef = `projects:${p.id}`;
-          projectId = p.id;
-        }
-      }
-      if (input.feature !== undefined) {
-        if (input.feature === "") patch.featureRef = null;
-        else {
-          if (projectId === undefined) {
-            const [cur] = await ctx.db.select({ projectRef: tasks.projectRef }).from(tasks).where(eq(tasks.id, t.id));
-            projectId = projectIdOfRef(cur?.projectRef);
-          }
-          const f = await resolveFeature(ctx, projectId, input.feature);
-          if ("error" in f) return f;
-          patch.featureRef = f.ref;
-        }
-      }
-      if (input.cycle !== undefined) {
-        if (input.cycle === "") patch.cycleId = null;
-        else {
-          if (projectId === undefined) {
-            const [cur] = await ctx.db.select({ projectRef: tasks.projectRef }).from(tasks).where(eq(tasks.id, t.id));
-            projectId = projectIdOfRef(cur?.projectRef);
-          }
-          const c = await resolveCycle(ctx, projectId, input.cycle);
-          if ("error" in c) return c;
-          patch.cycleId = c.id;
-        }
-      }
-      if (input.parent !== undefined) {
-        if (input.parent === "") patch.parentId = null;
-        else {
-          const parent = await resolveTask(ctx, input.parent);
-          if ("error" in parent) return parent;
-          if (parent.id === t.id) return { error: "an item can't be its own parent" };
-          patch.parentId = parent.id;
-        }
-      }
-      if (Object.values(patch).every((v) => v === undefined)) return { error: "nothing to update" };
-      const before = await cycleOf(ctx, t.id);
-      const row = await updateWorkItem(ctx.db, t.id, patch, actorOf(ctx), { ifVersion: input.ifVersion });
-      if (row && "error" in row) return conflictResult(ctx, row.current);
-      if (!row) return { error: "work item not found" };
-      return {
-        updated: { identifier: row.identifier, title: row.title, version: row.version, ...(patch.assignee !== undefined ? { assignee: row.assignee } : {}) },
-        ...(await refiled(ctx, row, patch.cycleId !== undefined ? patch.cycleId : before)),
-      };
-    },
+    input: UPDATE_INPUT,
+    execute: (input, ctx) => updateFromInput(ctx, input),
   },
   {
     name: "tasks.comment",

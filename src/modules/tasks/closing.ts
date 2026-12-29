@@ -12,7 +12,12 @@
  * commit's title it may also stand in brackets at the end: "feat: x (closes
  * ZZ-1)". So there is no list of words that cancel it ("in part", "not yet",
  * "TODO:"): any other word around it means the item stays open. Code, quotes,
- * comments and text introduced by a colon never close anything.
+ * comments and text introduced by a colon or an unfinished sentence never
+ * close anything.
+ *
+ * Structure can't see a separate sentence that takes the closing back, so a
+ * second, small check (`saysWorkRemains`) reads the rest of the message: "part
+ * 1 of 3", "Part 2 follows.", "Not done: …", "Do not merge yet." close nothing.
  *
  * Every id that follows a closing word without being closed is `skipped`, and
  * the item gets a note, so nothing is ignored silently.
@@ -33,8 +38,8 @@ const PR_NUMBER = String.raw`(?:\s*\(#\d+\))?`;
 const REF_ID = String.raw`(?:${ID}|#\d+\b)`;
 const REFERENCE = String.raw`(?:refs?|references|see(?:\s+also)?|part\s+of|relate[sd]?\s+to)\s*:?\s*${REF_ID}(?:${AND}${REF_ID})*(?:\s*\(\w+\))?`;
 
-/** One statement at the start of the text, up to the full stop, line end or text end that finishes it. */
-const END = String.raw`(?:\s*[.!;]+(?=\s|$)\s*|[ \t]*\n\s*|\s*$)`;
+/** One statement at the start of the text, up to the full stop, line end or text end that finishes it ("ZZ-1..." is not finished). */
+const END = String.raw`(?:\s*(?:\.|;|!+)(?=\s|$)\s*|[ \t]*\n\s*|\s*$)`;
 const CLOSING_FIRST = new RegExp(`^${CLOSING}${PR_NUMBER}${END}`, "i");
 const REFERENCE_FIRST = new RegExp(`^${REFERENCE}${END}`, "i");
 /** "ZZ-9 fix(engine):" in front of a title's statement. */
@@ -44,9 +49,12 @@ const IN_BRACKETS = new RegExp(`\\(${CLOSING}\\)${PR_NUMBER}[.!]?$`, "i");
 /** A title that takes work back, or says it isn't finished: nothing in the message closes. */
 const NOT_DONE_TITLE = new RegExp(`^\\W*(?:${ID}:?\\s+)?(?:revert|reopen|wip|draft|todo)`, "i");
 
+/** A first line that is surely a title, so the line right under it starts anew: "feat: x", "… (#12)", "Merge branch …". */
+const SURE_TITLE = new RegExp(`${TYPED.source}|\\(#\\d+\\)$|^Merge (?:(?:branch|pull request|remote-tracking|tag)\\b|\\S+$)`, "i");
+
 /** A closing word and the ids after it, however it is written: what `skipped` reports. */
 const SAID = new RegExp(
-  `${WORD}[:\\s]+(?:[-+•]\\s+)?(?:(?:only|partly|partially|part of|half of|most of|some of|all of|issues?|items?|tasks?|tickets?|bugs?)\\s+)*(?<ids>${ID}(?:(?:\\s*(?:,|&|/|\\b(?:and|or)\\b)\\s*|\\s+)(?:${WORD}\\s+)?${ID})*)`,
+  `(?:${WORD}|(?<=(?:^|\\n|[.!?]\\s)\\s*)(?:clos|fix|resolv)ing\\b)[:\\s]+(?:[-+•]\\s+)?(?:(?:only|partly|partially|part of|half of|most of|some of|all of|issues?|items?|tasks?|tickets?|bugs?)\\s+)*(?:the\\s+(?=${ID}\\s+(?:item|issue|task|ticket|bug)\\b))?(?<ids>${ID}(?:(?:\\s*(?:,|&|/|\\b(?:and|or)\\b)\\s*|\\s+)(?:${WORD}\\s+)?${ID})*)`,
   "gi",
 );
 
@@ -85,6 +93,72 @@ const CREDIT = /^(?:[A-Z][\w-]*-by|Change-Id|Claude-[\w-]+):\s/i;
 const LATER = /\b(?:to ?do|next|follow|later|remaining|open|not|future|plan(?:ned)?|before|example|out of scope)/i;
 const isShort = (text: string) => text.split(/\s+/).length <= 3 && !/[.!]$/.test(text);
 
+/** GitHub cuts a long title and marks the cut with "…"; that is not a sentence trailing off. */
+const CUT_TITLE = /^.{60,}[^\s.,]…$/;
+
+/**
+ * How an unfinished sentence ends. Not here, because real titles end in them: "is",
+ * "not", "by", "from", "once", "without" ("what the mock models, and what it does not").
+ */
+const CANT_END = new RegExp(
+  String.raw`(?:\b(?:an?|the|this|that|these|those|if|when|unless|until|while|because|whether|and|or|but|nor|as|for|of|to|with|than|say(?:s|ing)?|should|would|must|will|are|don['’]t)|\.\.|[…?,(]|\s[–—-])$`,
+  "i",
+);
+/** "If tests pass", "Once ZZ-2 is merged": a condition with nothing after it. */
+const CONDITION = /^(?:if|when|once|unless|until|after|before|while)\s[^,.;:!]+$/i;
+/** "We should not say": the sentence runs on into what comes next. */
+const runsOn = (text: string) => (CANT_END.test(text) && !CUT_TITLE.test(text)) || CONDITION.test(text);
+
+const NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const N = String.raw`(?:\d+|${NUMBERS.slice(1).join("|")})`;
+const toNumber = (n: string) => (/^\d/.test(n) ? Number(n) : NUMBERS.indexOf(n.toLowerCase()));
+const PART = String.raw`(?:part|phase|step|slice|stage|pr)`;
+/** "part 1 of 3", "step 2/3"; and "(1/3)" where a title ends: elsewhere it counts something else. */
+const TITLE_N_OF_M = /[(\[](\d)\/(\d)[)\]](?=\s*(?:\(#\d+\)\s*)?$)/g;
+const N_OF_M = new RegExp(String.raw`\b${PART}\s+(${N})\s*(?:of|/)\s*(${N})\b`, "gi");
+const SENTENCE = String.raw`(?:^|[.!?;]\s+)`;
+const LATER_PR = String.raw`in\s+(?:another|(?:a|the)\s+(?:later|next|separate|follow-?up|second|new))\s+(?:pr|pull request|commit|change|branch)\b`;
+const NOT_DONE = String.raw`(?:not\s+(?:yet\s+)?|un|in)(?:done|finished|completed?|ready)\b`;
+/** Sentences that say this isn't all of the work. */
+const WORK_REMAINS = [
+  // "Part 1 only."
+  String.raw`\b${PART}\s+(?:${N}|[a-z])\s+only\b|\bonly\s+${PART}\s+${N}\b`,
+  // "Partial work on the parser"
+  String.raw`${SENTENCE}(?:${TYPE}\s*)?partial(?:ly)?\s+(?:work|fix|implementation|progress|done|finished|complete)\b`,
+  // "Part 2 is still open.", "The rest follows."
+  String.raw`\b(?:${PART}\s+(?:${N}|[a-z])|the\s+(?:rest|remainder)|remaining\s+\w+)\s+(?:(?:is|are)\s+)?(?:still\s+)?(?:(?:open|pending|missing|outstanding|unfinished|to\s?do|next|later|remains?|will\s+(?:follow|come|land)|to\s+(?:follow|come)|not\s+(?:yet|done|started|finished))\b|(?:follows?|comes?)(?=\s*(?:$|[.,;:!]|later|next|soon|separately|in\s)))`,
+  // "The migration is still open.", "Work remains on the parser.", "More to come."
+  String.raw`${SENTENCE}(?:[\w-]+\s+){1,4}(?:is|are)\s+still\s+(?:open|pending|missing|outstanding|unfinished|to\s?do)\s*(?:$|[.!;])`,
+  String.raw`${SENTENCE}(?:(?:some\s+|more\s+)?work\s+(?:still\s+)?remains|more\s+(?:to\s+(?:come|follow)|(?:is\s+)?coming))\b`,
+  // "feat: the parser, first part", "First of three PRs."
+  String.raw`\bfirst\s+(?:part|half|slice)\s*(?:$|[.)])|${SENTENCE}first\s+of\s+(?:${N}|several|many)\b`,
+  // "The migration follows in another PR."
+  String.raw`\b(?:follows?|comes?|lands?)\s+${LATER_PR}`,
+  // "Not done: the migration.", "Remaining: …"
+  String.raw`${SENTENCE}(?:still\s+(?:missing|pending)|(?:still\s+)?(?:${NOT_DONE}(?:\s+(?:yet|here))?|remaining|to\s?do|open))\s*(?::|$|[.!])`,
+  // "This is not finished yet."
+  String.raw`${SENTENCE}(?:it|this)\s+(?:is|was)(?:\s+not|n['’]t)\s+(?:yet\s+)?(?:done|finished|complete|ready)\b`,
+  // "Actually, it does not: …" — only as a paragraph's first words; inside one, "it does not:" is about the product.
+  String.raw`^(?:(?:actually|but|no|well|in fact|sorry),?\s+)?(?:it|this)\s+(?:is|does|did)(?:\s+not|n['’]t)\s*(?:$|[.:;!]|yet\s*(?:$|[.:;!]))`,
+  // "Do not merge yet."
+  String.raw`${SENTENCE}(?:please\s+)?(?:do\s+not|don['’]t|never)\s+(?:merge|squash|land|ship|close)\s*(?:$|[.,:;!]|(?:yet|until|before|if|unless|with|this|it)\b)`,
+].map((source) => new RegExp(source, "i"));
+
+/** The message itself says the work isn't finished, somewhere apart from its closing line. */
+function saysWorkRemains(blocks: Block[]): boolean {
+  const texts = blocks.filter((b) => b.kind !== "off").map((b) => b.text.replace(/\s+/g, " "));
+  const titles = blocks.filter((b) => b.kind === "title").map((b) => b.text.trim());
+  // "part 1 of 3" remains; "part 3 of 3" doesn't, nor does a squash that lists all three.
+  const reached = new Map<number, number>();
+  for (const [, n, m] of [
+    ...texts.flatMap((t) => [...t.matchAll(N_OF_M)]),
+    ...titles.flatMap((t) => [...t.matchAll(TITLE_N_OF_M)]),
+  ]) {
+    reached.set(toNumber(m), Math.max(toNumber(n), reached.get(toNumber(m)) ?? 0));
+  }
+  return [...reached].some(([m, n]) => n < m) || texts.some((t) => WORK_REMAINS.some((re) => re.test(t)));
+}
+
 /** Paragraphs, list items and headings, each with whether something introduces it. */
 function blocksOf(message: string): Block[] {
   const blocks: Block[] = [];
@@ -102,6 +176,7 @@ function blocksOf(message: string): Block[] {
     if (underLater) return true;
     if (!last || last.kind === "heading" || last.kind === "off") return false;
     if (/:$/.test(last.text)) return true;
+    if (last.kind !== "item" && runsOn(last.text)) return true;
     if (last.kind === "title") return false;
     if (last.introduced && last.kind === "text" && CLOSING_FIRST.test(last.text)) return true;
     if (last.kind === "text" && isShort(last.text) && LATER.test(last.text)) return true;
@@ -133,7 +208,7 @@ function blocksOf(message: string): Block[] {
         listIntroduced = introducedByLast();
       }
       start("item", item[3], listIntroduced || indent > listIndent || item[2]?.[1] === " ");
-    } else if (open && !(i === 1 && open.kind === "title" && /^[A-Z]/.test(text) && !text.startsWith(GAP))) {
+    } else if (open && !(i === 1 && open.kind === "title" && SURE_TITLE.test(open.text) && /^[A-Z]/.test(text) && !text.startsWith(GAP))) {
       open.text += `\n${text}`;
     } else {
       listIndent = null;
@@ -148,8 +223,8 @@ function blocksOf(message: string): Block[] {
 function starts(text: string): number[] {
   const at = [0];
   for (const m of text.matchAll(/(\S*)[.!]["')\]]*\s+/g)) {
-    // "e.g. Closes ZZ-1" is an example, not a new sentence.
-    if (/^\W*(?:(?:[a-z]\.)+[a-z]|etc|vs|cf|ex|eg|ie|no|approx)$/i.test(m[1])) continue;
+    // "e.g. Closes ZZ-1" is an example and "so... closes ZZ-1" trails off: neither is a new sentence.
+    if (m[1].endsWith(".") || /^\W*(?:(?:[a-z]\.)+[a-z]|etc|vs|cf|ex|eg|ie|no|approx)$/i.test(m[1])) continue;
     at.push(m.index + m[0].length);
   }
   return at;
@@ -188,7 +263,8 @@ function closedBy(block: Block): string[] {
 
 /**
  * Every identifier a message mentions, which of them it closes, and which it
- * only names after a closing word (`skipped`).
+ * only names after a closing word (`skipped`). An id in lower case is not a
+ * mention: "es-6" and "utf-8" are ordinary text.
  */
 export function scanMessage(message: string): { mentions: string[]; closes: string[]; skipped: string[] } {
   const raw = message.replace(/\r\n?/g, "\n");
@@ -199,7 +275,7 @@ export function scanMessage(message: string): { mentions: string[]; closes: stri
   if (!mentions.length) return { mentions, closes: [], skipped: [] };
   const said = new Set([...plain(raw.replace(/[`"“”«»~]/g, "")).matchAll(SAID)].flatMap((m) => idsIn(m.groups!.ids)));
   const blocks = NOT_DONE_TITLE.test(raw) || /^\s*this reverts commit\b/im.test(raw) ? [] : blocksOf(plain(withoutQuotes(raw)));
-  const closes = new Set(blocks.flatMap(closedBy));
+  const closes = new Set(saysWorkRemains(blocks) ? [] : blocks.flatMap(closedBy));
   return {
     mentions,
     closes: mentions.filter((id) => closes.has(id)),

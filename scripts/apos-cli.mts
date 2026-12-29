@@ -26,11 +26,14 @@
  *   --json prints the whole result as JSON instead. JSON output carries no
  *   session refs (t1, m2…: they die with the run) and leads each work item
  *   with its lasting identifier (KEY-N).
- * Failure: nothing on stdout, one line "<kind>: <reason>" on stderr —
+ * Failure: nothing on stdout (except 4 and 5), one line "<kind>: <reason>" on stderr —
  *   1 error     the tool refused (unknown item or project, invalid body…)
  *   2 usage     unknown tool or field, a value that doesn't fit the field
  *   3 conflict  expectedVersion / ifVersion is stale; nothing was written
  *   4 pending   an approval-tier tool was queued for the user; stdout has the approval id
+ *   5 partial   a batch (tasks.createMany / updateMany) ran, but some or all of
+ *               its entries failed; stdout has the whole result, as on success.
+ *               The entries that worked are written: don't send them again
  *
  *   APOS_ACTOR=ethos-sec   prefix for who the activity log credits ("ethos-sec:apos-cli#3f9a1c")
  *   APOS_DEBUG=1           also print the app's own logs to stderr (silenced by default)
@@ -53,7 +56,7 @@ const { EXPOSED, actorFor } = await import("@/core/ai/tool-surface");
 type ZodObject = import("zod").ZodObject<import("zod").ZodRawShape>;
 type ZodType = import("zod").ZodType;
 
-const EXIT = { ok: 0, error: 1, usage: 2, conflict: 3, pending: 4 } as const;
+const EXIT = { ok: 0, error: 1, usage: 2, conflict: 3, pending: 4, partial: 5 } as const;
 let sqlEnd: (() => Promise<void>) | undefined;
 
 async function finish(kind: keyof typeof EXIT, line: string) {
@@ -223,4 +226,14 @@ if (typeof r.error === "string") await finish("error", oneLine(r.error));
 if (Array.isArray(r.failed) && r.failed.length) {
   await finish("error", oneLine(`${summarize(tool!.name, r)} written, but ${r.failed.length} attachment(s) failed: ${JSON.stringify(r.failed)}`));
 }
-await finish("ok", json ? JSON.stringify(out) : summarize(tool!.name, r));
+const answer = json ? JSON.stringify(out) : summarize(tool!.name, r);
+// A batch answers with counts. An item created without a dependency it named
+// counts too: it would show as ready to start.
+const entries = Array.isArray(r.results) ? (r.results as Record<string, unknown>[]) : [];
+const unlinked = entries.filter((e) => Array.isArray(e.notLinked)).length;
+if (typeof r.failed === "number" && (r.failed > 0 || unlinked > 0)) {
+  process.stdout.write(`${answer}\n`);
+  const what = [r.failed > 0 && `${r.failed} of ${entries.length} failed`, unlinked > 0 && `${unlinked} created without a dependency they named`];
+  await finish("partial", `${what.filter(Boolean).join(", ")}; stdout has each one's result`);
+}
+await finish("ok", answer);

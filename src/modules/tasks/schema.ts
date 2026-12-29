@@ -14,6 +14,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { MILESTONE_STATUSES, TASK_PRIORITIES, TASK_STATUSES } from "./constants";
+import type { RelationSide } from "./states";
 
 export * from "./constants";
 
@@ -454,6 +455,9 @@ export const workEvents = pgTable(
     /** The fields that changed, for op "changed". */
     fields: jsonb("fields").$type<string[]>(),
     actor: text("actor"),
+    /** For related / unrelated: how this item stands to the other one, and which one that is. */
+    relation: text("relation").$type<RelationSide>(),
+    other: text("other"),
   },
   (t) => [
     index("work_events_cursor").on(t.xid, t.seq),

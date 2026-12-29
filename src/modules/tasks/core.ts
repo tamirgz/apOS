@@ -651,7 +651,7 @@ export async function deleteComment(db: Db, taskId: string, commentId: string, a
   return { comment: row, hiddenFiles: files.map((f) => f.id) };
 }
 
-export async function deleteWorkItem(db: Db, id: string): Promise<boolean> {
+export async function deleteWorkItem(db: Db, id: string, actor: Actor): Promise<boolean> {
   const [row] = await db.delete(tasks).where(eq(tasks.id, id)).returning();
   if (!row) return false;
   // Children survive as top-level items; history goes with the item.
@@ -663,7 +663,7 @@ export async function deleteWorkItem(db: Db, id: string): Promise<boolean> {
     .set({ deletedAt: new Date(), deletedBy: "system:item-deleted" })
     .where(and(eq(taskAttachments.taskId, id), isNull(taskAttachments.deletedAt)));
   await db.delete(taskLinks).where(eq(taskLinks.taskId, id));
-  await db.delete(taskRelations).where(or(eq(taskRelations.fromId, id), eq(taskRelations.toId, id)));
+  await signed(db, actor, (tx) => tx.delete(taskRelations).where(or(eq(taskRelations.fromId, id), eq(taskRelations.toId, id))));
   await syncFeatureStatus(db, row.featureRef);
   return true;
 }
@@ -672,6 +672,18 @@ export async function deleteWorkItem(db: Db, id: string): Promise<boolean> {
 
 
 /** Store a relation the way a user states it from `id`'s side. */
+/**
+ * Run a relation write with its author known to the database: the row has no
+ * author column, and a deleted one couldn't say who deleted it. The trigger that
+ * writes the change feed reads it (work_event_side, migration 0085).
+ */
+function signed<T>(db: Db, actor: Actor, write: (tx: Db) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('apos.actor', ${actor}, true)`);
+    return write(tx as unknown as Db);
+  });
+}
+
 export async function addRelation(db: Db, id: string, side: RelationSide, otherId: string, actor: Actor) {
   if (id === otherId) throw new Error("An item can't relate to itself");
   const [fromId, toId, kind]: [string, string, RelationKind] =
@@ -687,7 +699,7 @@ export async function addRelation(db: Db, id: string, side: RelationSide, otherI
       .where(and(eq(taskRelations.fromId, toId), eq(taskRelations.toId, fromId), eq(taskRelations.kind, "blocks")));
     if (reverse) throw new Error("Those two items would block each other");
   }
-  const [row] = await db.insert(taskRelations).values({ fromId, toId, kind }).onConflictDoNothing().returning();
+  const [row] = await signed(db, actor, (tx) => tx.insert(taskRelations).values({ fromId, toId, kind }).onConflictDoNothing().returning());
   if (row) {
     const keys = await projectKeyMap(db);
     const [other] = await db.select().from(tasks).where(eq(tasks.id, otherId));
@@ -702,8 +714,8 @@ export async function addRelation(db: Db, id: string, side: RelationSide, otherI
   return row ?? null;
 }
 
-export async function removeRelation(db: Db, relationId: string) {
-  await db.delete(taskRelations).where(eq(taskRelations.id, relationId));
+export async function removeRelation(db: Db, relationId: string, actor: Actor) {
+  await signed(db, actor, (tx) => tx.delete(taskRelations).where(eq(taskRelations.id, relationId)));
 }
 
 /** Every relation touching `id`, read from its side, with the other item. */

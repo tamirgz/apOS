@@ -52,6 +52,22 @@ const CLOSES: [string, string[]?][] = [
   ["feat: x\n\n- [x] closes ZZ-1"],
   ["feat: x\n\n## Issue\n\nCloses ZZ-1"],
   ["feat: x\n\n```\nsample\n```\nCloses ZZ-1"],
+  // a merge script's messages: "part" alone proves nothing
+  ["ZZ-1 fix(x): y (part b) (#12)\n\nCloses ZZ-1"],
+  ["ZZ-1 fix(x): y (part 3 of 3)\n\nCloses ZZ-1"],
+  ["ZZ-1 fix(x): y (#12)\n\nCloses ZZ-1\nPart of ZZ-2"],
+  ["ZZ-1 fix(x): y\n\nCloses ZZ-1\nPart of ZZ-2\n\nCo-Authored-By: A <a@b.c>"],
+  ["ZZ-1 fix(x): y (#12)\n\nPart of ZZ-2\nCloses ZZ-1"],
+  ["ZZ-1 fix(x): y\n\nCloses ZZ-1\nCo-Authored-By: A <a@b.c>"],
+  ["Closes ZZ-1\nCloses ZZ-2", ["ZZ-1", "ZZ-2"]],
+  ["feat: x\n\n* feat: part 1 of 2\n* feat: part 2 of 2\n\nCloses ZZ-1"],
+  // words of unfinished work, about the product
+  ["fix: do not merge if the lockfile is stale\n\nCloses ZZ-1"],
+  ["Unfinished endpoints cannot hold the queue (Closes ZZ-1)"],
+  ["feat: x\n\nThe rest follows the old pattern. Step 2 is skipped when nothing is open.\n\nCloses ZZ-1"],
+  ["feat: x (3/3) (#12)\n\nCloses ZZ-1"],
+  ["Merge pull request #12 from zz/poc\n\nrefactor: enhance the daily calculation logic to accurately reflect s…\n\nCloses ZZ-1"],
+  ["fix: x\n\nThe gate stopped at one zone (7/8). A late failure is released while the new tenant is still pending.\n\nCloses ZZ-1"],
 ];
 const LEAVES_OPEN: [string, string[]?][] = [
   ["This closes ZZ-1 only in part"],
@@ -113,6 +129,38 @@ const LEAVES_OPEN: [string, string[]?][] = [
   ["revert: feat x\n\nCloses ZZ-1"],
   ['Revert "feat: x (Closes ZZ-1)"\n\nThis reverts commit abc1234.'],
   ["WIP: x (closes ZZ-1)"],
+  // the sentence before runs into the closing line
+  ["Do not merge if this\nCloses ZZ-1"],
+  ["If tests pass\nCloses ZZ-1"],
+  ["It is wrong to say this\nCloses ZZ-1"],
+  ["We should not say\n\nCloses ZZ-1"],
+  ["Do not squash with\n\nCloses ZZ-1"],
+  // another line says work remains
+  ["feat: part 1 of 3\n\nCloses ZZ-1"],
+  ["Part 1 only.\nCloses ZZ-1"],
+  ["Partial work on the parser\nCloses ZZ-1"],
+  ["Do not merge yet.\n\nCloses ZZ-1"],
+  ["Part 2 is still open.\n\nCloses ZZ-1"],
+  ["Closes ZZ-1\nPart 2 follows."],
+  ["Closes ZZ-1\n\nPart 2 follows in another PR."],
+  ["Closes ZZ-1\n\nNot done: the migration."],
+  ["Closes ZZ-1\n\nActually, it does not: part 2 is open."],
+  ["feat: x (part one of two)\n\nCloses ZZ-1"],
+  ["feat: x (closes ZZ-1)\n\nThe rest follows."],
+  ["feat: x\n\nIf tests pass\n\nCloses ZZ-1"],
+  ["feat: x\n\nThis is not finished yet.\n\nCloses ZZ-1"],
+  ["feat: x (1/3) (#12)\n\nCloses ZZ-1"],
+  ["feat: the parser, first part\n\nCloses ZZ-1"],
+  ["First of three PRs.\n\nCloses ZZ-1"],
+  ["feat: x\n\nMore to come.\n\nCloses ZZ-1"],
+  ["feat: x\n\nWork remains on the parser.\n\nCloses ZZ-1"],
+  ["feat: x\n\nThe migration is still open.\n\nCloses ZZ-1"],
+  // trailing dots
+  ["Closes ZZ-1..."],
+  ["feat: x\n\nWell... closes ZZ-1"],
+  // said clearly, but not as a closing line
+  ["Closes the ZZ-1 item"],
+  ["Closing ZZ-1"],
 ];
 let wrong = 0;
 for (const [list, kind] of [[CLOSES, "closes"], [LEAVES_OPEN, "skipped"]] as const) {
@@ -159,6 +207,12 @@ try {
   git("commit", "-qm", "unrelated on main");
   git("merge", "-q", "--no-ff", "feat", "-m", "Merge feat\n\nCloses ZZM-1 and ZZM-2");
   const head = git("rev-parse", "HEAD");
+
+  // Lines with no blank line between them: git's own subject joins them into one.
+  git("commit", "-q", "--allow-empty", "-m", "Closes ZZM-3\nCloses ZZM-4");
+  const [joined] = await gitLog(dir, ["-1"]);
+  assert.deepEqual(scanMessage(commitMessage(joined)).closes, ["ZZM-3", "ZZM-4"]);
+  console.log("ok  gitLog keeps the line breaks of a message's first paragraph");
 
   const commits = await gitLog(dir, [`${base}..${head}`]);
   const merge = commits.find((c) => c.sha === head);

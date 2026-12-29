@@ -8,8 +8,8 @@
  *     the item finishes it within one sweep. Only an item of a project that
  *     owns the repo can be closed: another repo quoting "Closes ES-12" (an
  *     example in apOS's own commits) links, never closes.
- *     A closing word that isn't a statement of its own (the rule is in
- *     closing.ts) closes nothing: the item gets a note instead.
+ *     A closing word that isn't a statement of its own, or stands in a message
+ *     that says work remains (the rules are in closing.ts), closes nothing: the item gets a note instead.
  *
  * Each sweep fetches the source first (refs only — the clone's checkout is
  * project_repos_sync's), so a merge is seen minutes after it lands, not after
@@ -36,12 +36,14 @@ export interface Commit {
   author: string;
   subject: string;
   body: string;
+  /** The message as it was written. `subject` can't stand in for it: git joins the lines of the first paragraph there. */
+  message?: string;
   /** Committer date — when it landed (a squash merge's merge time). */
   at?: Date;
 }
 
-/** The whole message, title and body apart as git writes them. */
-export const commitMessage = (c: Pick<Commit, "subject" | "body">) => `${c.subject}\n\n${c.body}`;
+/** The whole message: as written, or its title and body apart. */
+export const commitMessage = (c: Pick<Commit, "subject" | "body" | "message">) => c.message ?? `${c.subject}\n\n${c.body}`;
 
 const SEP_FIELD = "\x1f";
 const SEP_REC = "\x1e";
@@ -52,9 +54,9 @@ export function parseLog(out: string): Commit[] {
     .map((r) => r.trim())
     .filter(Boolean)
     .map((r) => {
-      const [sha, author, at, subject, body] = r.split(SEP_FIELD);
+      const [sha, author, at, subject, body, message] = r.split(SEP_FIELD);
       const when = new Date(at ?? "");
-      return { sha, author, subject: subject ?? "", body: (body ?? "").replace(/^(?:[ \t]*\n)+/, "").trimEnd(), ...(Number.isNaN(+when) ? {} : { at: when }) };
+      return { sha, author, subject: subject ?? "", body: (body ?? "").replace(/^(?:[ \t]*\n)+/, "").trimEnd(), ...(message ? { message: message.trimEnd() } : {}), ...(Number.isNaN(+when) ? {} : { at: when }) };
     })
     .filter((c) => /^[0-9a-f]{40}$/.test(c.sha));
 }
@@ -70,7 +72,7 @@ const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
 export async function gitLog(dir: string, range: string[]): Promise<Commit[]> {
   const { stdout } = await exec(
     "git",
-    ["-C", dir, "log", `--format=%H${SEP_FIELD}%an${SEP_FIELD}%cI${SEP_FIELD}%s${SEP_FIELD}%b${SEP_REC}`, ...range],
+    ["-C", dir, "log", `--format=%H${SEP_FIELD}%an${SEP_FIELD}%cI${SEP_FIELD}%s${SEP_FIELD}%b${SEP_FIELD}%B${SEP_REC}`, ...range],
     { maxBuffer: 32 * 1024 * 1024 },
   );
   return parseLog(stdout);
@@ -145,7 +147,7 @@ export async function applyCommits(
         await addComment(
           db,
           item.id,
-          `Commit ${short} names this item after a closing word, but not as a statement of its own, so the item stays open. To close it from a commit, put the closing word and the id alone in a paragraph, with nothing after them.`,
+          `Commit ${short} names this item after a closing word, but not as a statement of its own, or the message says work remains (such as "part 1 of 3" or "Do not merge yet"). So the item stays open. To close it from a commit, put the closing word and the id alone in a paragraph, in a message that doesn't say work remains.`,
           "system:commit",
         );
       }

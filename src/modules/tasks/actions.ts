@@ -24,6 +24,7 @@ import {
 import { deleteAttachment } from "./attachments";
 import { createCycle, cycleStatus, deleteCycle, rollOverCycle, updateCycle } from "./cycles";
 import { delegateFeature, delegateWorkItem } from "./delegate";
+import { actualsFor, listRuns } from "./runs";
 import { PLANE_STATUS_KEY, type PlaneImportStatus } from "./plane/import";
 import { cycles, tasks, workViews, type TaskStatus, type WorkViewFilters } from "./schema";
 
@@ -104,7 +105,8 @@ export async function loadWorkItem(id: string) {
   const cycleOptions = cycleRows
     .filter((c) => c.id === data.item.cycleId || cycleStatus(c, now) !== "completed")
     .map((c) => ({ id: c.id, name: c.name, status: cycleStatus(c, now) }));
-  return { ...data, features: projectFeatures, cycles: cycleOptions };
+  const [actuals, { runs }] = await Promise.all([actualsFor(db, [id]), listRuns(db, { taskId: id, limit: 5 })]);
+  return { ...data, features: projectFeatures, cycles: cycleOptions, actuals: actuals.get(id) ?? null, runs };
 }
 
 export async function addTaskComment(id: string, body: string) {
@@ -138,12 +140,13 @@ export async function unrelateTask(relationId: string) {
 
 const toDate = (s: string) => new Date(`${s}T00:00:00`);
 
-export async function createCycleAction(input: { name: string; startsAt: string; endsAt: string; goal?: string; projectId?: string | null }) {
+export async function createCycleAction(input: { name: string; startsAt: string; endsAt: string; goal?: string; capacity?: number | null; projectId?: string | null }) {
   const row = await createCycle(db, {
     name: input.name,
     startsAt: toDate(input.startsAt),
     endsAt: toDate(input.endsAt),
     goal: input.goal,
+    capacity: input.capacity,
     projectId: input.projectId ?? null,
   });
   recordUsage("work.cycle.create");
@@ -151,12 +154,13 @@ export async function createCycleAction(input: { name: string; startsAt: string;
   return row;
 }
 
-export async function updateCycleAction(id: string, patch: { name?: string; startsAt?: string; endsAt?: string; goal?: string }) {
+export async function updateCycleAction(id: string, patch: { name?: string; startsAt?: string; endsAt?: string; goal?: string; capacity?: number | null }) {
   await updateCycle(db, id, {
     name: patch.name,
     startsAt: patch.startsAt ? toDate(patch.startsAt) : undefined,
     endsAt: patch.endsAt ? toDate(patch.endsAt) : undefined,
     goal: patch.goal,
+    capacity: patch.capacity,
   });
   revalidateWork();
 }

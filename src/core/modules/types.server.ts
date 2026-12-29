@@ -40,6 +40,12 @@ export interface AiToolContext {
    * set …", an attention card's source is "agent:Project pulse".
    */
   agentName?: string;
+  /**
+   * Things a caller should know about this answer that don't belong in its
+   * shape (a list that was cut short). The MCP server and the CLI show them
+   * beside the result and clear them after each call; other callers ignore them.
+   */
+  notices?: string[];
   /** Processed-items ledger, available to agent runs for idempotency. */
   ledger?: {
     has(itemKey: string): Promise<boolean>;

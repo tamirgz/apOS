@@ -154,12 +154,12 @@ export async function deleteCapability(milestoneId: string, capId: string) {
   return { ok: true as const };
 }
 
-export async function setMilestoneCriteria(id: string, next: { id?: string; text: string; done: boolean }[]) {
+export async function setMilestoneCriteria(id: string, next: { id?: string; text: string; done: boolean; evidence?: string }[]) {
   const m = await milestoneOf(id);
   if (!m) return GONE;
   const criteria: MilestoneCriterion[] = next
     .filter((c) => c.text.trim())
-    .map((c) => ({ id: c.id ?? randomUUID(), text: c.text.trim(), done: c.done }));
+    .map((c) => ({ id: c.id ?? randomUUID(), text: c.text.trim(), done: c.done, ...(c.evidence?.trim() ? { evidence: c.evidence.trim() } : {}) }));
   await db.update(milestones).set({ criteria, updatedAt: new Date() }).where(eq(milestones.id, id));
   revalidate(m.projectId);
   return { ok: true as const };

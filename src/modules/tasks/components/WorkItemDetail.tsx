@@ -47,6 +47,7 @@ import {
   updateTask,
 } from "../actions";
 import type { AcceptanceInput, WorkItemPatch } from "../core";
+import { CriteriaList } from "./CriteriaList";
 import { AttachButton, AttachmentList, Lightbox } from "./Attachments";
 import { TASK_PRIORITIES, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../constants";
 import type { TaskAttachment } from "../schema";
@@ -66,6 +67,7 @@ const fromDateInput = (v: string) => (v ? new Date(`${v}T18:00:00`) : null);
 
 const actorLabel = (a: string) =>
   a === "user" ? "You" : a.startsWith("agent:") ? a.slice(6) : a.startsWith("system:") ? a.slice(7) : a === "agent" ? "An agent" : a;
+const fmtMinutes = (m: number) => (m < 1 ? "under a minute" : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`);
 const actorIsBot = (a: string) => a !== "user";
 
 const FIELD_LABEL: Record<string, string> = {
@@ -599,34 +601,16 @@ export function WorkItemDetail({
   );
 
   const acceptance = item.acceptance;
+  const openCriteria = acceptance.filter((c) => !c.done).length;
   const saveAcceptance = (next: AcceptanceInput[]) => save({ acceptance: next });
   const acceptanceEl = (
     <Sec title="Acceptance criteria" count={acceptance.length ? `${acceptance.filter((c) => c.done).length}/${acceptance.length}` : undefined}>
-      <ul className="flex flex-col gap-1">
-        {acceptance.map((c) => (
-          <li key={c.id} className="group flex items-start gap-2 text-[13px]">
-            <button
-              type="button"
-              onClick={() => saveAcceptance(acceptance.map((x) => (x.id === c.id ? { ...x, done: !x.done } : x)))}
-              aria-label={c.done ? `Mark "${c.text}" as not met` : `Mark "${c.text}" as met`}
-              className="mt-0.5 shrink-0 rounded transition hover:scale-110"
-            >
-              {c.done ? <Check className="size-3.5 text-plasma" /> : <Circle className="size-3.5 text-ink-faint" />}
-            </button>
-            <span dir="auto" className={cn("min-w-0 flex-1", c.done ? "text-ink-dim" : "text-ink")}>
-              {c.text}
-            </span>
-            <button
-              type="button"
-              onClick={() => saveAcceptance(acceptance.filter((x) => x.id !== c.id))}
-              aria-label={`Remove "${c.text}"`}
-              className="shrink-0 rounded p-0.5 text-ink-faint opacity-0 transition group-hover:opacity-100 hover:text-flare focus-visible:opacity-100"
-            >
-              <X className="size-3" />
-            </button>
-          </li>
-        ))}
-      </ul>
+      {item.status === "done" && openCriteria > 0 && (
+        <p className="mb-2 text-[12px] text-solar">
+          This item is done with {openCriteria} open {openCriteria === 1 ? "criterion" : "criteria"}.
+        </p>
+      )}
+      <CriteriaList items={acceptance} onChange={saveAcceptance} />
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -820,6 +804,42 @@ export function WorkItemDetail({
         <p className="text-[12px] text-ink-faint">
           {attachments.length ? "All files here are attached to comments below." : "Screenshots, logs, findings and evidence — kept for good, in Drive."}
         </p>
+      )}
+    </Sec>
+  );
+
+  const runsEl = data.actuals && (
+    <Sec title="Time and cost" count={`${data.actuals.runs} run${data.actuals.runs === 1 ? "" : "s"}`}>
+      <p className="text-[13px] text-ink-dim">
+        {[
+          data.actuals.minutes > 0 && fmtMinutes(data.actuals.minutes),
+          data.actuals.costUsd > 0 && `$${data.actuals.costUsd.toFixed(2)}`,
+          data.actuals.tokens > 0 && `${Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(data.actuals.tokens)} tokens`,
+          data.actuals.verdict && `last verdict: ${data.actuals.verdict}`,
+        ]
+          .filter(Boolean)
+          .join(" · ") || "No time or cost was reported."}
+      </p>
+      {data.runs.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1.5">
+          {data.runs.map((r) => (
+            <li key={r.id} className="flex items-start gap-2 text-[12.5px]">
+              <span className="wk-chip !py-px !text-[11px]">{r.kind}</span>
+              <div className="min-w-0 flex-1">
+                <span className="text-ink-dim">
+                  {actorLabel(r.actor)}
+                  {r.role && ` as ${r.role}`} · {r.verdict ?? r.status}
+                </span>
+                {r.summary && (
+                  <span dir="auto" className="block text-ink-faint">
+                    {r.summary}
+                  </span>
+                )}
+              </div>
+              <time className="shrink-0 text-ink-faint">{timeAgo(r.createdAt)}</time>
+            </li>
+          ))}
+        </ul>
       )}
     </Sec>
   );
@@ -1020,6 +1040,7 @@ export function WorkItemDetail({
             {attachmentsEl}
             {subitemsEl}
             {relationsEl}
+            {runsEl}
             {activityEl}
           </div>
         </div>
@@ -1039,6 +1060,7 @@ export function WorkItemDetail({
       {attachmentsEl}
       {subitemsEl}
       {relationsEl}
+      {runsEl}
       {activityEl}
       {actionsEl}
       <Lightbox image={lightbox} onClose={() => setLightbox(null)} />

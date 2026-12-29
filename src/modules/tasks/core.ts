@@ -69,14 +69,14 @@ export interface WorkItemInput {
   acceptance?: AcceptanceInput[];
 }
 
-export type AcceptanceInput = { id?: string; text: string; done?: boolean };
+export type AcceptanceInput = { id?: string; text: string; done?: boolean; evidence?: string };
 
 /** Trim, drop empties, give new criteria an id. */
 export const cleanAcceptance = (list: AcceptanceInput[] | undefined): MilestoneCriterion[] =>
   (list ?? [])
     .filter((c) => c.text?.trim())
     .slice(0, 30)
-    .map((c) => ({ id: c.id ?? randomUUID(), text: c.text.trim().slice(0, 500), done: !!c.done }));
+    .map((c) => ({ id: c.id ?? randomUUID(), text: c.text.trim().slice(0, 500), done: !!c.done, ...(c.evidence?.trim() ? { evidence: c.evidence.trim().slice(0, 2000) } : {}) }));
 
 export type WorkItemPatch = Partial<Omit<WorkItemInput, "externalRef" | "createdAt" | "idempotencyKey">>;
 
@@ -86,7 +86,7 @@ export interface WorkItemConflict {
   current: WorkItem;
 }
 
-const projectIdOf = (ref: string | null | undefined) =>
+export const projectIdOf = (ref: string | null | undefined) =>
   ref?.startsWith("projects:") ? ref.slice("projects:".length) : null;
 const featureIdOf = (ref: string | null | undefined) =>
   ref?.startsWith("features:") ? ref.slice("features:".length) : null;

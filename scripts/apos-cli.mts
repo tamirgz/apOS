@@ -201,9 +201,11 @@ try {
 const sessionId = randomUUID();
 const actor = actorFor(process.env.APOS_ACTOR?.trim() || "", { name: "apos-cli" }, sessionId);
 let out: unknown;
+const notices: string[] = [];
 try {
   out = await invokeTool(tool!, input, {
     db,
+    notices,
     agentName: actor,
     approvalOrigin: { agentId: sessionId, runId: sessionId, agentName: `CLI ${actor}` },
   });
@@ -211,6 +213,8 @@ try {
   await finish("error", oneLine(describeError(e)));
 }
 
+// Beside the answer, not in it: stdout stays what a script parses.
+for (const n of notices) process.stderr.write(`note: ${oneLine(n)}\n`);
 out = lasting(out);
 const r = (out ?? {}) as Record<string, unknown>;
 if (r.pending_approval) await finish("pending", String(r.pending_approval));

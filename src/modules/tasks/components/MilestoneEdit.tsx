@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Circle, Diamond, Flag, MinusCircle, Plus, Search, X } from "lucide-react";
+import { Check, Diamond, Flag, MinusCircle, Plus, Search, X } from "lucide-react";
 import { cn } from "@/core/ui/cn";
+import { CriteriaList } from "./CriteriaList";
 import { act } from "@/core/ui/feedback";
 import type { WorkItem } from "../core";
 import {
@@ -318,35 +319,11 @@ export function ContentPicker({
 export function CriteriaEditor({ m }: { m: MilestoneInfo }) {
   const [draft, setDraft] = useState("");
   const { pending, write } = useMilestoneWrite();
-  const save = (next: { id?: string; text: string; done: boolean }[], failed: string, after?: () => void) =>
+  const save = (next: { id?: string; text: string; done: boolean; evidence?: string }[], failed: string, after?: () => void) =>
     write(() => setMilestoneCriteria(m.id, next), failed, after);
   return (
     <div className={cn("flex flex-col gap-1.5", pending && "opacity-70")}>
-      <ul className="flex flex-col gap-1">
-        {m.criteria.map((c) => (
-          <li key={c.id} className="group flex items-start gap-2 text-[13px]">
-            <button
-              type="button"
-              onClick={() => save(m.criteria.map((x) => (x.id === c.id ? { ...x, done: !x.done } : x)), "Couldn't update the criterion")}
-              aria-label={c.done ? `Mark "${c.text}" as not met` : `Mark "${c.text}" as met`}
-              className="mt-0.5 shrink-0 rounded transition hover:scale-110"
-            >
-              {c.done ? <Check className="size-3.5 text-plasma" /> : <Circle className="size-3.5 text-ink-faint" />}
-            </button>
-            <span dir="auto" className={cn("min-w-0 flex-1", c.done ? "text-ink-dim" : "text-ink")}>
-              {c.text}
-            </span>
-            <button
-              type="button"
-              onClick={() => save(m.criteria.filter((x) => x.id !== c.id), "Couldn't remove the criterion")}
-              aria-label={`Remove "${c.text}"`}
-              className="shrink-0 rounded p-0.5 text-ink-faint opacity-0 transition group-hover:opacity-100 hover:text-flare focus-visible:opacity-100"
-            >
-              <X className="size-3" />
-            </button>
-          </li>
-        ))}
-      </ul>
+      <CriteriaList items={m.criteria} onChange={(next, failed) => save(next, failed)} />
       <form
         onSubmit={(e) => {
           e.preventDefault();

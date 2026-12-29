@@ -155,6 +155,7 @@ with your global tooling:
 |---|---|---|---|
 | `~/.aios/repos/<projectId>/` | write | app-private | Read-only mirror clones of project repos (~331 MB here). |
 | `~/.aios/worktrees/<id>` · `.../clone-<id>` | write | app-private | Throwaway per-attempt worktrees/clones; reclaimed on archive/delete. |
+| `~/.aios/releases/<sha12>/` | write | app-private | Copies of `main` that the agent tools (MCP server, `apos` CLI) run from; the last 5, plus any under 14 days old. |
 | `~/.aios/scratch/` | write | app-private | Research/no-git run scratch. |
 | `~/.aios/opencode-data`, `opencode-runs`, `opencode/` | write | app-private | opencode data dirs for CLI runs. |
 | `~/.aios/free-model-health.json` | write | app-private | Free-model health ledger. |
@@ -221,6 +222,19 @@ there on `main` migrates the DB and restarts the services. The hooks live in
 
 Run it by hand any time: `./scripts/deploy-local.sh` (gate + deploy) or
 `./scripts/deploy-local.sh --gate-only`.
+
+**Agent tools run from a release, not from the working tree.** The last step of a
+deploy (`scripts/release-tools.sh`) copies the deployed commit to
+`~/.aios/releases/<sha12>` and names it in `.aios-release` (git-ignored).
+`scripts/apos-mcp.sh` and `scripts/apos.sh` start from the folder named there, so
+an edit in progress in the live checkout can't break an agent's tools. If the
+release step fails, the deploy still stands and the tools stay on the previous
+release. A session that is already open keeps the code it started with.
+
+- `APOS_LIVE=1 ./scripts/apos.sh …` runs the working tree instead.
+- `APOS_RELEASE_DIR=<folder>` runs a given release.
+- With no release yet, the tools run the working tree, as before.
+- The MCP server reports what it runs as its version: `1.1.0+<sha12>` or `1.1.0+live`.
 
 **Worktrees.** Give each worktree its own `node_modules`: a symlink to the live
 checkout's makes `pnpm build` fail (Turbopack: *"Symlink [project]/node_modules

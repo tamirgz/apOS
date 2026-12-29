@@ -205,9 +205,10 @@ function parseRange(startsAt: Date, endsAt: Date) {
   if (endsAt < startsAt) throw new Error("A cycle must end after it starts");
 }
 
+
 export async function createCycle(
   db: Db,
-  input: { name: string; startsAt: Date; endsAt: Date; goal?: string | null; projectId?: string | null; externalRef?: string | null },
+  input: { name: string; startsAt: Date; endsAt: Date; goal?: string | null; capacity?: number | null; projectId?: string | null; externalRef?: string | null },
 ) {
   const name = input.name.trim();
   if (!name) throw new Error("Name the cycle");
@@ -219,6 +220,7 @@ export async function createCycle(
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       goal: input.goal?.trim() || null,
+      capacity: input.capacity ?? null,
       projectId: input.projectId ?? null,
       externalRef: input.externalRef ?? null,
     })
@@ -226,7 +228,7 @@ export async function createCycle(
   return row;
 }
 
-export async function updateCycle(db: Db, id: string, patch: { name?: string; startsAt?: Date; endsAt?: Date; goal?: string | null }) {
+export async function updateCycle(db: Db, id: string, patch: { name?: string; startsAt?: Date; endsAt?: Date; goal?: string | null; capacity?: number | null }) {
   const [cur] = await db.select().from(cycles).where(eq(cycles.id, id));
   if (!cur) throw new Error("Cycle not found");
   // A field left undefined keeps its value — spreading it would blank it.
@@ -236,7 +238,7 @@ export async function updateCycle(db: Db, id: string, patch: { name?: string; st
   parseRange(next.startsAt, next.endsAt);
   await db
     .update(cycles)
-    .set({ name: next.name, startsAt: next.startsAt, endsAt: next.endsAt, goal: next.goal?.trim() || null })
+    .set({ name: next.name, startsAt: next.startsAt, endsAt: next.endsAt, goal: next.goal?.trim() || null, capacity: next.capacity })
     .where(eq(cycles.id, id));
 }
 

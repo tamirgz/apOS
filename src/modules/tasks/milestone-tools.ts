@@ -194,6 +194,10 @@ const contentLists = {
     .describe("Any other apOS entity as a single deliverable, by id or (unique) title"),
 };
 
+/** "2. [x] text — evidence: …": numbered as milestones.criteria takes them. */
+const renderCriteria = (l: MilestoneCriterion[]) =>
+  l.map((c, i) => `${i + 1}. [${c.done ? "x" : " "}] ${c.text}${c.evidence ? ` — evidence: ${c.evidence}` : ""}`);
+
 export const milestoneTools: AiToolDef[] = [
   {
     name: "milestones.list",
@@ -289,7 +293,7 @@ export const milestoneTools: AiToolDef[] = [
         forecastBasis: `${s.basis.closes} closes in the last ${s.basis.days} days${s.basis.low ? " — low confidence" : ""}`,
         outlook: OUTLOOK_META[s.outlook].label,
         waitingOn: s.waitingOn,
-        criteria: m.criteria.map((c, i) => `${i + 1}. [${c.done ? "x" : " "}] ${c.text}`),
+        criteria: renderCriteria(m.criteria),
         capabilities: s.capabilities.map((c) => ({
           name: c.name,
           description: c.description,
@@ -507,8 +511,9 @@ export const milestoneTools: AiToolDef[] = [
     name: "milestones.criteria",
     description:
       "Edit a milestone's exit criteria — the conditions besides its content that must hold to call it reached. Add new ones (appended, unchecked), reword / check / uncheck / remove existing ones by number (1-based, as milestones.get lists them) or exact text. " +
+      "`evidence` records what proves a criterion (a test run, a link, a commit, a measurement); give it whenever you check one. " +
       "Every number in one call means the list as it was BEFORE the call (renumbering happens once, at the end), so remove: ['2','4'] is safe. " +
-      "`move` + `to` moves criteria to another milestone of the project — appended there in order, text and checked state kept.",
+      "`move` + `to` moves criteria to another milestone of the project — appended there in order, text, checked state and evidence kept.",
     input: z.object({
       milestone: z.string().describe("Milestone ref ('ms1') or NAME"),
       project: z.string().optional(),
@@ -519,6 +524,9 @@ export const milestoneTools: AiToolDef[] = [
         .describe("Reword in place — keeps its number and checked state"),
       check: z.array(z.string()).optional(),
       uncheck: z.array(z.string()).optional(),
+      evidence: z
+        .array(z.object({ criterion: z.string().describe("Its number or exact text (a criterion added in this call: its text)"), evidence: z.string().max(2000).describe("What proves it; empty clears it") }))
+        .optional(),
       remove: z.array(z.string()).optional().describe("One entry per criterion: ['2','3'], not '2,3'"),
       move: z.array(z.string()).optional().describe("Criteria (number or exact text) to move to the `to` milestone"),
       to: z.string().optional().describe("With move: the milestone (ref or NAME) they move to"),
@@ -542,6 +550,11 @@ export const milestoneTools: AiToolDef[] = [
       const moving = (input.move ?? []).map((k: string) => find(k) ?? (missing.push(k), null)).filter((c: MilestoneCriterion | null): c is MilestoneCriterion => !!c);
       // Resolve every edit before rewording any, so a text key never sees a new text.
       const edits = (input.edit ?? []).map((e: { criterion: string; text: string }) => ({ c: find(e.criterion) ?? (missing.push(e.criterion), null), text: e.text.trim() }));
+      const added: MilestoneCriterion[] = (input.add ?? []).map((text: string) => ({ id: randomUUID(), text: text.trim(), done: false }));
+      const proofs = (input.evidence ?? []).map((e: { criterion: string; evidence: string }) => ({
+        c: find(e.criterion) ?? added.find((c) => lower(c.text) === lower(e.criterion)) ?? (missing.push(e.criterion), null),
+        evidence: e.evidence.trim(),
+      }));
       if (missing.length) return { error: `No criterion ${missing.map((k) => `"${k}"`).join(", ")}` };
       if (moving.length && !input.to) return { error: "move needs `to` — the milestone they move to" };
       if (input.to && !moving.length) return { error: "`to` needs move — the criteria to move" };
@@ -554,16 +567,19 @@ export const milestoneTools: AiToolDef[] = [
         dest = d.m;
       }
       for (const e of edits) if (e.c) e.c.text = e.text;
+      for (const e of proofs) if (e.c) e.c.evidence = e.evidence || undefined;
+      const checked = new Set((input.check ?? []).map((k: string) => find(k)?.id));
+      const unproven = list.filter((c) => checked.has(c.id) && !c.evidence && !drop.has(c.id));
+      const warning = unproven.length ? { warning: `Checked without evidence: ${unproven.map((c) => `"${c.text}"`).join(", ")}. Add it with evidence: [{ criterion, evidence }].` } : {};
       const moved = new Set(moving.map((c: MilestoneCriterion) => c.id));
-      const render = (l: MilestoneCriterion[]) => l.map((c, i) => `${i + 1}. [${c.done ? "x" : " "}] ${c.text}`);
       const next = [
         ...list.filter((c) => !drop.has(c.id) && !moved.has(c.id)),
-        ...(input.add ?? []).map((text: string) => ({ id: randomUUID(), text: text.trim(), done: false })),
+        ...added,
       ];
       const now = new Date();
       if (!dest) {
         await ctx.db.update(milestones).set({ criteria: next, updatedAt: now }).where(eq(milestones.id, f.m.id));
-        return { criteria: render(next) };
+        return { criteria: renderCriteria(next), ...warning };
       }
       // In list order, whatever order they were named in; both lists change together or not at all.
       const there = [...dest.criteria, ...list.filter((c) => moved.has(c.id))];
@@ -571,7 +587,7 @@ export const milestoneTools: AiToolDef[] = [
         await tx.update(milestones).set({ criteria: next, updatedAt: now }).where(eq(milestones.id, f.m.id));
         await tx.update(milestones).set({ criteria: there, updatedAt: now }).where(eq(milestones.id, dest.id));
       });
-      return { criteria: render(next), movedTo: { milestone: dest.name, criteria: render(there) } };
+      return { criteria: renderCriteria(next), movedTo: { milestone: dest.name, criteria: renderCriteria(there) }, ...warning };
     },
   },
 ];

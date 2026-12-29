@@ -19,6 +19,8 @@
 /.next-a/
 /.next-b/
 /.aios-live-dist
+/.aios-release
+/.aios-release.tmp
 /out/
 
 # production

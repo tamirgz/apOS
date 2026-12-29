@@ -17,7 +17,7 @@ import {
 import type { CycleStatus, CycleSummary } from "../cycles";
 import type { WorkItem } from "../core";
 import type { WorkProject } from "../queries";
-import { cycleMetrics, fmtRate, unitNote, type CycleMetrics } from "../stats";
+import { cycleMetrics, fmtRate, overCapacity, unitNote, velocityOf, type CycleMetrics } from "../stats";
 import { Burn, CycleBar } from "./cycle-kit";
 
 
@@ -64,7 +64,7 @@ export const dateInput = (d: Date | string | number) => {
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
 };
 
-type CycleFields = { name: string; startsAt: string; endsAt: string; goal: string };
+type CycleFields = { name: string; startsAt: string; endsAt: string; goal: string; capacity: number | null };
 
 function CycleForm({
   initial,
@@ -111,6 +111,21 @@ function CycleForm({
         aria-label="Ends"
         className="rounded-lg border border-ion/12 bg-transparent px-2 py-1.5 text-xs text-ink-dim outline-none"
       />
+      <label className="flex items-center gap-1.5 text-xs text-ink-faint" title="How many estimate points this cycle can hold. Leave it empty for no limit.">
+        Capacity
+        <input
+          type="number"
+          min={0}
+          step="any"
+          value={v.capacity ?? ""}
+          onChange={(e) => setV({ ...v, capacity: e.target.value === "" ? null : Number(e.target.value) })}
+          onKeyDown={(e) => e.key === "Escape" && onCancel()}
+          placeholder="none"
+          aria-label="Capacity in points"
+          className="w-16 rounded-lg border border-ion/12 bg-transparent px-2 py-1.5 text-xs tabular-nums text-ink-dim outline-none"
+        />
+        pts
+      </label>
       <input
         dir="auto"
         value={v.goal}
@@ -134,6 +149,18 @@ function CycleForm({
   );
 }
 
+
+/** "12 of 10 pts capacity · 2 over", or nothing when the cycle has no capacity set. */
+function CapacityNote({ c, className }: { c: CycleSummary; className?: string }) {
+  if (c.capacity === null) return null;
+  const over = overCapacity(c);
+  return (
+    <span className={cn("tabular-nums", over > 0 ? "text-solar" : "text-ink-faint", className)} title="Estimate points planned into this cycle, against its capacity">
+      {c.points} of {c.capacity} pts capacity
+      {over > 0 && ` · ${over} over`}
+    </span>
+  );
+}
 
 /** Pace · Risk · Scope — read off the data by rules, never a model call. */
 function CycleReads({ c, m, onOpenItem }: { c: CycleSummary; m: CycleMetrics; onOpenItem?: (id: string) => void }) {
@@ -259,7 +286,7 @@ function useCycleOps(c: CycleSummary, next: CycleSummary | null, onDeleted?: () 
     error,
     form: (
       <CycleForm
-        initial={{ name: c.name, startsAt: dateInput(c.startsAt), endsAt: dateInput(c.endsAt), goal: c.goal ?? "" }}
+        initial={{ name: c.name, startsAt: dateInput(c.startsAt), endsAt: dateInput(c.endsAt), goal: c.goal ?? "", capacity: c.capacity }}
         pending={pending}
         onCancel={() => setEditing(false)}
         onSubmit={(v) => run(async () => (await updateCycleAction(c.id, v), setEditing(false)))}
@@ -395,6 +422,7 @@ function CycleHero({
                 <CycleBar m={m} big />
               </>
             )}
+            <CapacityNote c={c} className="mt-2 block text-xs" />
             {c.status !== "upcoming" && (c.plan || c.status === "completed") && <PlanLine c={c} className="mt-2" />}
           </div>
           <CycleReads c={c} m={m} onOpenItem={onOpenItem} />
@@ -546,6 +574,7 @@ function CycleCard({
           </button>
         )}
       </div>
+      <CapacityNote c={c} className="text-xs" />
       {c.status === "completed" && c.plan && <PlanLine c={c} />}
       {ops.error && <p className="text-xs text-flare">{ops.error}</p>}
     </article>
@@ -593,6 +622,7 @@ export function CyclesView({
   const after = latestEnd > now ? latestEnd + DAY : now;
   const startDefault = after + ((7 - daysIntoWeek(new Date(after))) % 7) * DAY;
   const n = cycles.length + 1;
+  const velocity = projectId ? velocityOf(cycles, projectId) : null;
 
   const grid = (list: CycleSummary[]) => (
     <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
@@ -607,6 +637,14 @@ export function CyclesView({
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-[13px] text-ink-faint">
           {projectId ? "This project's cycles, plus cross-project ones." : "Every cycle. Items join one from their drawer."}
+          {velocity && (
+            <span
+              className="ml-2 tabular-nums text-ink-dim"
+              title={`The average finished per cycle, over the last ${velocity.cycles} finished cycle${velocity.cycles === 1 ? "" : "s"} with work in ${velocity.cycles === 1 ? "it" : "them"}`}
+            >
+              Velocity: {velocity.points} pts · {velocity.items} {velocity.items === 1 ? "item" : "items"} a cycle
+            </span>
+          )}
         </p>
         <button type="button" onClick={() => setAdding((v) => !v)} className="wk-btn primary ml-auto !py-1.5 text-xs">
           <Plus className="size-3.5" /> New cycle
@@ -614,7 +652,7 @@ export function CyclesView({
       </div>
       {adding && (
         <CycleForm
-          initial={{ name: `Cycle ${n}`, startsAt: dateInput(startDefault), endsAt: dateInput(startDefault + 13 * DAY), goal: "" }}
+          initial={{ name: `Cycle ${n}`, startsAt: dateInput(startDefault), endsAt: dateInput(startDefault + 13 * DAY), goal: "", capacity: null }}
           pending={pending}
           onCancel={() => setAdding(false)}
           onSubmit={(v) =>

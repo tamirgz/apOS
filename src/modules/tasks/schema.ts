@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  bigserial,
   doublePrecision,
   index,
   integer,
@@ -200,6 +202,9 @@ export const cycles = pgTable(
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
     /** What the cycle is for — the outcome it commits to (markdown). */
     goal: text("goal"),
+    /** Points the team can take on in this cycle. Null = not set (velocity is
+     *  then the only yardstick). */
+    capacity: doublePrecision("capacity"),
     externalRef: text("external_ref"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     /** False when the item history can't rebuild what the cycle held at its
@@ -338,6 +343,8 @@ export interface MilestoneCriterion {
   id: string;
   text: string;
   done: boolean;
+  /** What shows it is met: a URL, an item key or a short statement. */
+  evidence?: string;
 }
 
 export const milestones = pgTable(
@@ -415,3 +422,126 @@ export const milestoneContent = pgTable(
 );
 
 export type MilestoneContent = typeof milestoneContent.$inferSelect;
+
+// ------------------------------------------------------- the change feed
+
+export const WORK_EVENT_OPS = ["created", "changed", "deleted", "commented", "attached", "related", "unrelated", "run"] as const;
+export type WorkEventOp = (typeof WORK_EVENT_OPS)[number];
+
+/**
+ * One row per change to a work item, written by DB triggers (0084), so every
+ * write path is covered: the UI, agents, the commit linker, raw SQL. It keeps
+ * its own copy of the item's key and title, so a deleted item still leaves a
+ * record. Readers page by (xid, seq) and only see transactions older than
+ * every one still running — `seq` alone is handed out before commit, and a
+ * reader could step past a row that had not landed yet. See changes.ts.
+ */
+export const workEvents = pgTable(
+  "work_events",
+  {
+    seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    xid: bigint("xid", { mode: "number" }).notNull().default(sql`(pg_current_xact_id()::text)::bigint`),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    op: text("op", { enum: WORK_EVENT_OPS }).notNull(),
+    taskId: uuid("task_id").notNull(),
+    projectId: uuid("project_id"),
+    identifier: text("identifier"),
+    title: text("title"),
+    /** Status after the change (its last one, for a deleted item). */
+    status: text("status"),
+    /** Only when this change moved the status. */
+    fromStatus: text("from_status"),
+    /** The fields that changed, for op "changed". */
+    fields: jsonb("fields").$type<string[]>(),
+    actor: text("actor"),
+  },
+  (t) => [
+    index("work_events_cursor").on(t.xid, t.seq),
+    index("work_events_project").on(t.projectId, t.xid, t.seq),
+    index("work_events_at").on(t.at),
+  ],
+);
+export type WorkEvent = typeof workEvents.$inferSelect;
+
+/**
+ * An address apOS calls when work items change. Delivery is in order and at
+ * least once: `cursorXid`/`cursorSeq` move only after the receiver answers 2xx
+ * (webhooks.ts), so the row is its own ledger.
+ */
+export const webhooks = pgTable("webhooks", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  /** Signs each delivery (HMAC-SHA256). Shown once, at creation. */
+  secret: text("secret").notNull(),
+  /** Null = every project. */
+  projectId: uuid("project_id"),
+  /** Null = every kind of change. */
+  ops: jsonb("ops").$type<WorkEventOp[]>(),
+  /** Null = every status; otherwise only changes that moved an item to one. */
+  toStatuses: jsonb("to_statuses").$type<string[]>(),
+  active: boolean("active").notNull().default(true),
+  /** Why it is off: waiting for the user's OK, or too many failures. */
+  pausedReason: text("paused_reason"),
+  cursorXid: bigint("cursor_xid", { mode: "number" }).notNull().default(0),
+  cursorSeq: bigint("cursor_seq", { mode: "number" }).notNull().default(0),
+  failures: integer("failures").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+  lastStatus: integer("last_status"),
+  lastError: text("last_error"),
+  lastDeliveredAt: timestamp("last_delivered_at", { withTimezone: true }),
+  delivered: integer("delivered").notNull().default(0),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type Webhook = typeof webhooks.$inferSelect;
+
+// ----------------------------------------------- runs, effort and verdicts
+
+export const WORK_RUN_KINDS = ["build", "qa", "review", "plan", "research", "other"] as const;
+export const WORK_RUN_STATUSES = ["running", "succeeded", "failed", "cancelled"] as const;
+export const WORK_RUN_VERDICTS = ["pass", "partial", "fail"] as const;
+
+/**
+ * One piece of agent (or human) work on an item, reported by whoever did it:
+ * what it took and how it was judged. Workbench attempts stay in their own
+ * table; runs.ts adds the two together for an item's actuals.
+ */
+export const workRuns = pgTable(
+  "work_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectId: uuid("project_id").notNull(),
+    taskId: uuid("task_id"),
+    kind: text("kind", { enum: WORK_RUN_KINDS }).notNull(),
+    status: text("status", { enum: WORK_RUN_STATUSES }).notNull(),
+    /** Who did it (an actor name), and in which role or team. */
+    actor: text("actor").notNull(),
+    role: text("role"),
+    model: text("model"),
+    verdict: text("verdict", { enum: WORK_RUN_VERDICTS }),
+    /** 0–100, when the judge gives one. */
+    score: doublePrecision("score"),
+    summary: text("summary"),
+    /** What the judge found missing or wrong. */
+    findings: jsonb("findings").$type<string[]>().notNull().default([]),
+    /** URL, commit or item key that shows the result. */
+    evidence: text("evidence"),
+    minutes: doublePrecision("minutes"),
+    inputTokens: bigint("input_tokens", { mode: "number" }),
+    outputTokens: bigint("output_tokens", { mode: "number" }),
+    costUsd: doublePrecision("cost_usd"),
+    /** The reporter's own id for the run: sending it again updates the row. */
+    externalId: text("external_id"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("work_runs_task").on(t.taskId, t.createdAt),
+    index("work_runs_project").on(t.projectId, t.createdAt),
+    uniqueIndex("work_runs_external").on(t.projectId, t.externalId).where(sql`${t.externalId} is not null`),
+  ],
+);
+export type WorkRun = typeof workRuns.$inferSelect;

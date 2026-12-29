@@ -5,7 +5,7 @@ import { shortDate, timeAgo } from "@/core/ui/time";
 import { useNow } from "@/core/ui/useNow";
 import type { WorkItem } from "../core";
 import type { WorkData } from "../queries";
-import { cycleMetrics, fmtRate as fmt, modulePct, moduleStats, unitNote } from "../stats";
+import { cycleMetrics, fmtRate as fmt, modulePct, moduleStats, unitNote, overCapacity } from "../stats";
 import { Burn, SEGMENTS } from "./cycle-kit";
 import { isClosed } from "./work-ui";
 
@@ -117,6 +117,7 @@ export function CycleStrip({
               </span>
               <span className="ml-auto" title={unitNote(unit, inCycle.length, unestimated)}>
                 {total ? Math.round((by.done / total) * 100) : 0}% of {total} {unit}
+                {overCapacity(cycle) > 0 && <span className="text-solar"> · {overCapacity(cycle)} pts over capacity</span>}
               </span>
             </div>
             <Burn c={cycle} className="mt-1" />

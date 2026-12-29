@@ -156,6 +156,8 @@ export function publicEvent(e: EventPage["events"][number], projectName?: string
     status: e.status,
     ...(e.fromStatus ? { fromStatus: e.fromStatus } : {}),
     ...(e.fields ? { fields: e.fields.map((f) => FIELD_NAMES[f] ?? f) } : {}),
+    ...(e.relation ? { relation: e.relation } : {}),
+    ...(e.other ? { other: e.other } : {}),
     ...(e.who ? { by: e.who } : {}),
   };
 }

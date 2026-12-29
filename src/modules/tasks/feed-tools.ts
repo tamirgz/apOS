@@ -49,7 +49,9 @@ const RUN_FIELDS = {
 
 function runView(r: WorkRun, item: string | null) {
   const all = {
+    // `id` came first and stays; `externalId` is the name runs.record and runs.delete take.
     id: r.externalId ?? r.id,
+    externalId: r.externalId,
     item,
     kind: r.kind,
     status: r.status,
@@ -93,7 +95,7 @@ async function findWebhook(ctx: AiToolContext, name: string): Promise<Webhook | 
 export const feedTools: AiToolDef[] = [
   {
     name: "tasks.changes",
-    description: `What changed on work items since you last looked, oldest first — instead of re-reading the project. Call it once without \`since\`: it returns no changes, only \`next\`, a cursor for "now". Keep that, and pass it as \`since\` next time; each answer carries the new \`next\`, and \`more: true\` means call again at once. (\`since\` also takes an ISO date to start from the past.) A change is {id, at, op, item, title, project, status, fromStatus, fields, by}: \`op\` is ${WORK_EVENT_OPS.join(" / ")}; \`fields\` names what changed, not the values — tasks.get has those. A deleted item still shows, with its identifier. Nothing is skipped or repeated. Kept ${EVENT_DAYS} days; an older cursor answers \`expired: true\`, which means re-read the project with tasks.list.`,
+    description: `What changed on work items since you last looked, oldest first — instead of re-reading the project. Call it once without \`since\`: it returns no changes, only \`next\`, a cursor for "now". Keep that, and pass it as \`since\` next time; each answer carries the new \`next\`, and \`more: true\` means call again at once. (\`since\` also takes an ISO date to start from the past.) A change is {id, at, op, item, title, project, status, fromStatus, fields, by}: \`op\` is ${WORK_EVENT_OPS.join(" / ")}; \`fields\` names what changed, not the values — tasks.get has those. related / unrelated add \`relation\` and \`other\`, read from \`item\`: relation 'blocked_by', other KEY-7 means KEY-7 blocks it; the other item gets its own change, seen from its side. A deleted item still shows, with its identifier. Nothing is skipped or repeated. Kept ${EVENT_DAYS} days; an older cursor answers \`expired: true\`, which means re-read the project with tasks.list.`,
     input: z.object({
       since: z.string().optional().describe("The `next` of your last call, or an ISO 8601 date; omit to get a starting cursor"),
       project: PROJECT,
@@ -205,7 +207,7 @@ export const feedTools: AiToolDef[] = [
   {
     name: "runs.record",
     description:
-      "Record a run your team did outside the Workbench: what it was, who and which model did it, how long it took, what it cost, and the verdict of a QA or review. Runs on an item become its actuals (tasks.get `actuals`), and runs.summary turns them into pass rates and forecasts. Give `item`, or `project` for work on no single item. Pass your own `externalId` (session, CI run or dispatch id): sending it again updates that run, so a retry never counts twice and a 'running' one can be closed later. A verdict here is a record — it doesn't change the item's status or tick its acceptance criteria. Workbench runs are counted already; don't record those.",
+      "Record a run your team did outside the Workbench: what it was, who and which model did it, how long it took, what it cost, and the verdict of a QA or review. Runs on an item become its actuals (tasks.get `actuals`), and runs.summary turns them into pass rates and forecasts. Give `item`, or `project` for work on no single item. Pass your own `externalId` (session, CI run or dispatch id): sending it again updates that run, so a retry never counts twice and a 'running' one can be closed later. A verdict here is a record — it doesn't change the item's status or tick its acceptance criteria. Workbench runs are counted already; don't record those. The answer names the run as `externalId`, and also as `id`.",
     input: z.object({
       item: z.string().optional().describe("Identifier ('ETHOS-12') or list ref"),
       project: z.string().optional().describe("Project NAME or key, when there is no item"),
@@ -242,7 +244,7 @@ export const feedTools: AiToolDef[] = [
   },
   {
     name: "runs.list",
-    description: "Recorded runs, newest first, for an item or a project: kind, role, model, verdict, findings, evidence, time and cost. Returns {runs, total, next}; pass `next` as `cursor` for the next page.",
+    description: "Recorded runs, newest first, for an item or a project: kind, role, model, verdict, findings, evidence, time and cost, and its `externalId` when it was recorded with one (`id` is the same, or apOS's own id without one). Returns {runs, total, next}; pass `next` as `cursor` for the next page.",
     input: z.object({
       item: z.string().optional().describe("Identifier or list ref"),
       project: PROJECT,

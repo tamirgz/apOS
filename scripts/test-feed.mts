@@ -13,7 +13,7 @@
  *   pnpm db:migrate && pnpm test:feed; docker stop zz-feed
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -40,6 +40,16 @@ async function call(name: string, raw: unknown = {}): Promise<any> {
   assert.ok(def, `${name} is registered`);
   notices = [];
   return def.execute(def.input.parse(raw), { db, refs, subject: null, subjectCursor: null, agentName: "zz-test", notices } as any);
+}
+/** The script CLI as a caller runs it: from its own folder, on this same database. */
+function cli(cwd: string, ...args: string[]) {
+  const r = spawnSync(join(process.cwd(), "scripts/apos.sh"), args, {
+    cwd,
+    encoding: "utf8",
+    // The caller's folder must win over a value left behind by some parent process.
+    env: { ...process.env, APOS_LIVE: "1", APOS_ACTOR: "zz-cli", APOS_CALLER_CWD: "/nowhere" },
+  });
+  return { code: r.status, out: r.stdout, err: r.stderr };
 }
 let failed = 0;
 async function check(name: string, fn: () => unknown) {
@@ -161,6 +171,44 @@ await check("tasks.list says when it cut the list; the cursor reads the rest exa
   assert.equal(new Set(seen).size, 153);
 });
 
+console.log("script CLI");
+await check("projects.find without arguments uses the folder the CLI was run from", async () => {
+  for (const cwd of [repo, join(repo, "src", "deep"), join(dir, "wt")]) {
+    const r = cli(cwd, "projects.find");
+    assert.deepEqual([r.code, r.err], [0, ""], cwd);
+    assert.match(r.out, new RegExp(P), cwd);
+  }
+  assert.match(cli(dir, "projects.find", `path=${repo}`).out, new RegExp(P), "a given path still wins");
+  assert.doesNotMatch(cli(dir, "projects.find").out, new RegExp(P), "a folder outside every repo finds nothing");
+});
+await check("a batch with failures exits 5 and still prints the whole result", async () => {
+  // Items of their own project: the counts above and below stay as they are.
+  const Q = `ZZ Cli ${stamp}`;
+  assert.ok((await call("projects.create", { name: Q, description: "zz" })).created);
+  const made = cli(dir, "tasks.createMany", `defaults:={"project":"${Q}"}`, `items:=${JSON.stringify([{ title: "ZZ one" }, { title: "ZZ two" }])}`);
+  assert.deepEqual([made.code, made.err], [0, ""], "no failure: 0, as before");
+  const [one, two] = JSON.parse(made.out).results.map((x: any) => x.identifier);
+  assert.match(one, /-1$/, made.out);
+
+  const partCreate = cli(dir, "tasks.createMany", `defaults:={"project":"${Q}"}`, `items:=${JSON.stringify([{ title: "ZZ three" }, { title: "ZZ four", parent: "ZZ-99999" }])}`);
+  assert.deepEqual([partCreate.code, JSON.parse(partCreate.out).created, JSON.parse(partCreate.out).failed], [5, 1, 1], partCreate.out + partCreate.err);
+  const unlinked = cli(dir, "tasks.createMany", `defaults:={"project":"${Q}"}`, `items:=${JSON.stringify([{ title: "ZZ five", blockedBy: ["ZZ-99999"] }])}`);
+  assert.equal(unlinked.code, 5, "created, but a dependency it named is missing");
+  assert.match(unlinked.out, /notLinked/);
+
+  const update = `items:=${JSON.stringify([{ ref: one, priority: "high" }, { ref: "ZZ-99999", priority: "high" }])}`;
+  for (const args of [[update], [update, "--json"]]) {
+    const r = cli(dir, "tasks.updateMany", ...args);
+    const out = JSON.parse(r.out);
+    assert.deepEqual([r.code, out.updated, out.failed, out.results.length], [5, 1, 1, 2], r.out + r.err);
+    assert.match(r.err, /^partial: [^\n]+\n$/, "one line says so on stderr");
+  }
+  const none = cli(dir, "tasks.updateMany", `items:=${JSON.stringify([{ ref: "ZZ-99999", priority: "low" }])}`);
+  assert.equal(none.code, 5, "every one failed");
+  assert.equal(JSON.parse(none.out).failed, 1);
+  assert.equal(cli(dir, "tasks.updateMany", `items:=${JSON.stringify([{ ref: two, priority: "low" }])}`).code, 0);
+});
+
 console.log("changes");
 let next = "";
 await check("tasks.changes: op, item, from → to, in order, resumable, filterable", async () => {
@@ -224,6 +272,41 @@ await check("create (loopback is on at once), test, signed delivery, filters", a
   await deliverWebhooks(db);
   assert.equal(got.length, 0, "not sent twice");
 });
+await check("related / unrelated say who, which other item and what kind — in the feed and in webhooks", async () => {
+  await call("webhooks.create", { name: `zz-rel-${stamp}`, url, project: P, ops: ["related", "unrelated"] });
+  const made = await call("tasks.createMany", { defaults: { project: P }, items: ["ZZ r1", "ZZ r2", "ZZ r3"].map((title) => ({ title })) });
+  const [a, b, c]: string[] = made.results.map((r: any) => r.identifier);
+  const read = async (since: string) =>
+    (await call("tasks.changes", { since, project: P, ops: ["related", "unrelated"] })).changes
+      .map((e: any) => [e.op, e.item, e.relation, e.other, e.by])
+      .sort((x: string[], y: string[]) => x.join().localeCompare(y.join()));
+  const now = async () => (await call("tasks.changes")).next;
+  const mirror = { blocks: "blocked_by", blocked_by: "blocks", relates: "relates", duplicates: "duplicated_by", duplicated_by: "duplicates" };
+  for (const [relation, other] of Object.entries(mirror)) {
+    let at = await now();
+    await call("tasks.relate", { ref: a, relation, other: b });
+    assert.deepEqual(await read(at), [["related", a, relation, b, "agent:zz-test"], ["related", b, other, a, "agent:zz-test"]]);
+    at = await now();
+    // Taken away from the other side, by the same agent.
+    assert.equal((await call("tasks.unrelate", { ref: b, other: a })).removed, 1);
+    assert.deepEqual(await read(at), [["unrelated", a, relation, b, "agent:zz-test"], ["unrelated", b, other, a, "agent:zz-test"]]);
+  }
+  got.length = 0;
+  await deliverWebhooks(db);
+  const sent = got.flatMap((g) => JSON.parse(g.body).events);
+  assert.equal(sent.length, 20);
+  assert.ok(sent.every((e: any) => e.relation && e.other && e.by === "agent:zz-test"), JSON.stringify(sent[0]));
+  assert.deepEqual(Object.keys(sent[0]).sort(), ["at", "by", "id", "item", "op", "other", "project", "relation", "status", "title"], "only added to");
+
+  // Deleting an item takes its relations with it: the one left behind still says whose.
+  await call("tasks.relate", { ref: c, relation: "blocked_by", other: b });
+  const at = await now();
+  const user = { db, refs, subject: null, subjectCursor: null, agentName: "zz-test", notices } as any;
+  await tools.get("tasks.delete").execute({ ref: b }, user);
+  assert.deepEqual(await read(at), [["unrelated", c, "blocked_by", b, "agent:zz-test"]]);
+  await call("webhooks.delete", { name: `zz-rel-${stamp}` });
+  got.length = 0;
+});
 await check("a receiver that is down gets the event later, from where it stopped", async () => {
   answer = 500;
   await call("tasks.setStatus", { ref: ids[1], status: "done" });
@@ -256,6 +339,11 @@ await check("runs.record opens, closes by externalId, and becomes the item's act
   assert.ok(a.recorded, JSON.stringify(a));
   const b = await call("runs.record", { item: ids[0], externalId: "r1", status: "succeeded", endedAt: "2026-12-01T10:30:00Z", costUsd: 0.5, inputTokens: 1000, outputTokens: 200 });
   assert.equal(b.updated.minutes, 30, JSON.stringify(b));
+  assert.deepEqual([a.recorded.externalId, a.recorded.id], ["r1", "r1"], "the name it was given, and the old one beside it");
+  assert.deepEqual([b.updated.externalId, b.updated.id], ["r1", "r1"]);
+  const unnamed = (await call("runs.record", { item: ids[1], kind: "build", status: "succeeded", minutes: 1 })).recorded;
+  assert.ok(unnamed.id && !("externalId" in unnamed), "a run recorded without one has only its id");
+  assert.deepEqual((await call("runs.list", { item: ids[0] })).runs.map((r: any) => [r.externalId, r.id]), [["r1", "r1"]]);
   await call("runs.record", { item: ids[0], externalId: "q1", kind: "qa", verdict: "fail", findings: ["zz finding"], minutes: 5 });
   const { actuals } = await call("tasks.get", { ref: ids[0] });
   assert.equal(actuals.runs, 2, JSON.stringify(actuals));

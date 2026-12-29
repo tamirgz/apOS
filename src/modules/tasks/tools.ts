@@ -1014,7 +1014,7 @@ export const taskTools: AiToolDef[] = [
       const b = await resolveTask(ctx, input.other);
       if ("error" in b) return b;
       const hits = (await listRelations(ctx.db, a.id)).filter((r) => r.other.id === b.id);
-      for (const r of hits) await removeRelation(ctx.db, r.id);
+      for (const r of hits) await removeRelation(ctx.db, r.id, actorOf(ctx));
       return { removed: hits.length };
     },
   },
@@ -1048,7 +1048,7 @@ export const taskTools: AiToolDef[] = [
     async execute(input, ctx) {
       const t = await resolveTask(ctx, input.ref);
       if ("error" in t) return t;
-      return (await deleteWorkItem(ctx.db, t.id)) ? { deleted: true } : { error: "work item not found" };
+      return (await deleteWorkItem(ctx.db, t.id, actorOf(ctx))) ? { deleted: true } : { error: "work item not found" };
     },
   },
 ];

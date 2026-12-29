@@ -72,13 +72,13 @@ export async function releaseTaskClaim(id: string) {
 }
 
 export async function deleteTask(id: string) {
-  await deleteWorkItem(db, id);
+  await deleteWorkItem(db, id, "user");
   revalidateWork();
 }
 
 export async function deleteDoneTasks() {
   const done = await db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.status, ["done", "cancelled"]));
-  for (const t of done) await deleteWorkItem(db, t.id);
+  for (const t of done) await deleteWorkItem(db, t.id, "user");
   revalidateWork();
 }
 
@@ -132,7 +132,7 @@ export async function relateTask(id: string, side: RelationSide, identifier: str
 }
 
 export async function unrelateTask(relationId: string) {
-  await removeRelation(db, relationId);
+  await removeRelation(db, relationId, "user");
   revalidateWork();
 }
 

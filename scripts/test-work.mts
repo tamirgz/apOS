@@ -25,7 +25,8 @@ import {
   listRelations,
   updateWorkItem,
 } from "@/modules/tasks/core";
-import { applyCommits, commitUrl, parseLog, scanMessage } from "@/modules/tasks/commits";
+import { scanMessage } from "@/modules/tasks/closing";
+import { applyCommits, commitUrl, parseLog } from "@/modules/tasks/commits";
 import { burndown, createCycle, cycleGhosts, cycleStatus, deleteCycle, listCycles, reconcileDoneCycles, rollOverCycle } from "@/modules/tasks/cycles";
 import { syncFromWorkbench } from "@/modules/tasks/delegate";
 import { importPlane, previewPlane, Progress } from "@/modules/tasks/plane/import";
@@ -821,7 +822,7 @@ try {
 } finally {
   // teardown
   const zzTasks = await db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.projectRef, projectIds.map((id) => `projects:${id}`)));
-  for (const t of zzTasks) await deleteWorkItem(db, t.id);
+  for (const t of zzTasks) await deleteWorkItem(db, t.id, "user");
   if (projectIds.length) {
     await db.delete(features).where(inArray(features.projectId, projectIds));
     await db.delete(cycles).where(inArray(cycles.projectId, projectIds));
@@ -839,7 +840,7 @@ try {
   await db.execute(sql`delete from approvals where agent_name like 'MCP zz-test%'`);
   await db.execute(sql`delete from notifications where source like 'agent:MCP zz-test%'`);
   if (wbIds.length) await db.delete(workbenchTasks).where(inArray(workbenchTasks.id, wbIds));
-  for (const t of await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.title, "ZZ cli unfiled"), isNull(tasks.projectRef)))) await deleteWorkItem(db, t.id);
+  for (const t of await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.title, "ZZ cli unfiled"), isNull(tasks.projectRef)))) await deleteWorkItem(db, t.id, "user");
   const left = await db.select({ id: tasks.id }).from(tasks).where(like(tasks.title, "ZZ %"));
   const orphanLinks = await db.execute(sql`select count(*)::int n from task_links l left join tasks t on t.id = l.task_id where t.id is null`);
   console.log(`teardown: ${left.length} ZZ items left, ${(orphanLinks[0] as { n: number }).n} orphan links`);

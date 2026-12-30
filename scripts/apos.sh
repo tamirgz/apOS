@@ -10,4 +10,12 @@ cd "$here" || exit 2
 # call's folder: a value inherited from a parent process is somebody else's.
 export APOS_CALLER_CWD="$here"
 . "$repo/scripts/apos-launch.sh"
+# A release answers from a process that stays up (see apos-client.mjs). A
+# checkout's own code can change between two calls, so there each call starts
+# its own; APOS_DAEMON=1 keeps one there too, APOS_DAEMON=0 never does.
+daemon="${APOS_DAEMON:-}"
+[ -z "$daemon" ] && [ "$APOS_VERSION" != live ] && daemon=1
+if [ "$daemon" = 1 ] && [ -z "${APOS_DEBUG:-}" ] && [ -f "$root/scripts/apos-client.mjs" ]; then
+  APOS_ROOT="$root" APOS_REPO="$repo" exec node "$root/scripts/apos-client.mjs" "$@"
+fi
 run_tool apos-cli.mts "$@"

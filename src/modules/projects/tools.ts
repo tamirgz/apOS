@@ -447,8 +447,8 @@ export const projectTools: AiToolDef[] = [
       path: z.string().optional().describe("Absolute folder path; subfolders and git worktrees are recognised"),
       repo: z.string().optional().describe("Git address, e.g. https://github.com/owner/name or owner/name"),
     }),
-    async execute(input, { db }) {
-      const ref = input.path ?? input.repo ?? process.env.APOS_CALLER_CWD;
+    async execute(input, { db, callerCwd }) {
+      const ref = input.path ?? input.repo ?? callerCwd ?? process.env.APOS_CALLER_CWD;
       if (!ref?.trim()) return { error: "Give path or repo" };
       const found = await findProjectsByRepo(db, ref);
       if (!found.length) return { project: null, lookedFor: publicRepo(ref), hint: "No project has this repo. projects.setRepo attaches it to one; projects.list shows them all." };

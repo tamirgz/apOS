@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { AiToolContext, AiToolDef } from "@/core/modules/types.server";
 import { isUuid, registerRefs, resolveRef } from "@/core/ai/refs";
 import { resolveProjectByName } from "@/modules/projects/subject";
@@ -44,6 +44,7 @@ import {
 } from "./schema";
 import { actualsFor } from "./runs";
 import { describeError } from "@/core/ai/invoke-tool";
+import { leanRow } from "@/core/ai/compact";
 
 const RELATION_SIDES = ["blocks", "blocked_by", "relates", "duplicates", "duplicated_by"] as const;
 
@@ -86,6 +87,18 @@ export async function resolveTask(ctx: AiToolContext, ref: string): Promise<{ id
     return t ? { id: t.id } : { error: `No work item ${ref.toUpperCase()}` };
   }
   return resolveRef(ctx, "task", ref);
+}
+
+/** resolveTask, with the item's row: the lookup reads it anyway, so a write needn't read it again. */
+export async function resolveTaskRow(ctx: AiToolContext, ref: string): Promise<{ id: string; row: Task } | { error: string }> {
+  if (parseIdentifier(ref)) {
+    const row = await findByIdentifier(ctx.db, ref);
+    return row ? { id: row.id, row } : { error: `No work item ${ref.toUpperCase()}` };
+  }
+  const t = resolveRef(ctx, "task", ref);
+  if ("error" in t) return t;
+  const [row] = await ctx.db.select().from(tasks).where(eq(tasks.id, t.id));
+  return row ? { id: row.id, row } : { error: "work item not found" };
 }
 
 /**
@@ -164,11 +177,6 @@ export async function resolveCycle(ctx: AiToolContext, projectId: string | null,
   return hit ? { id: hit.id } : { error: `No cycle "${name}"` };
 }
 
-async function cycleOf(ctx: AiToolContext, id: string) {
-  const [row] = await ctx.db.select({ cycleId: tasks.cycleId }).from(tasks).where(eq(tasks.id, id));
-  return row?.cycleId ?? null;
-}
-
 /**
  * A done item is filed under the cycle of its done date (homeCycle). Say so
  * when that overrode the cycle the caller meant — the one asked for, or the
@@ -244,8 +252,7 @@ const isoOrNull = (s: string | undefined) => (s === undefined ? undefined : s ? 
  * doesn't depend on the others — and whatever its state (the resolver leaves
  * cancelled items out of progress, not out of membership).
  */
-async function milestonesOf(ctx: AiToolContext, item: Task) {
-  const bundle = await loadMilestoneBundle(ctx.db);
+function milestonesOf(ctx: AiToolContext, bundle: Awaited<ReturnType<typeof loadMilestoneBundle>>, item: Task) {
   if (!bundle.milestones.length) return [];
   const resolve = milestoneResolver(bundle, [{ ...item, status: "todo" as const }]);
   const capName = new Map(bundle.capabilities.map((c) => [c.id, c.name]));
@@ -318,7 +325,7 @@ const afterPlace = (a: ListPlace, byDate: boolean) =>
     : sql`(${priorityRank}, ${tasks.sortOrder}, ${tasks.id}) > (${a.rank}::int, ${a.place}::double precision, ${a.id}::uuid)`;
 
 /** On top of the todo state: nothing in the way, and nobody else on it. */
-const readyFilters = (actor: string) => [
+export const readyFilters = (actor: string) => [
   sql`(${tasks.startAt} is null or ${tasks.startAt} <= now())`,
   sql`(${tasks.claimedBy} is null or ${tasks.claimExpiresAt} < now() or ${tasks.claimedBy} = ${actor})`,
   sql`not exists (select 1 from task_relations r join tasks b on b.id = r.from_id
@@ -465,16 +472,28 @@ async function createFromInput(ctx: AiToolContext, input: z.infer<typeof CREATE_
   };
 }
 
+/** Move an item to a state: tasks.setStatus, and tasks.comment with a `status`. */
+async function moveTo(ctx: AiToolContext, cur: Task, status: Task["status"], ifVersion: number | undefined) {
+  const refused = await agentStatusRefusal(ctx, cur.id, status);
+  if (refused) return refused;
+  const row = await updateWorkItem(ctx.db, cur.id, { status }, actorOf(ctx), { ifVersion, cur });
+  if (row && "error" in row) return conflictResult(ctx, row.current);
+  if (!row) return { error: "work item not found" };
+  return {
+    updated: { identifier: row.identifier, status: row.status, version: row.version },
+    ...(status === "done" ? openCriteria(row) : {}),
+    ...(await refiled(ctx, row, cur.cycleId)),
+  };
+}
+
 async function updateFromInput(ctx: AiToolContext, input: z.infer<typeof UPDATE_INPUT>, look: Lookups = LOOKUPS) {
-  const t = await resolveTask(ctx, input.ref);
+  const t = await resolveTaskRow(ctx, input.ref);
   if ("error" in t) return t;
+  const cur = t.row;
   if (input.status) {
     const refused = await agentStatusRefusal(ctx, t.id, input.status);
     if (refused) return refused;
   }
-  const [cur] = input.acceptance
-    ? await ctx.db.select({ acceptance: tasks.acceptance }).from(tasks).where(eq(tasks.id, t.id))
-    : [];
   const patch: WorkItemPatch = {
     title: input.title,
     notes: input.notes,
@@ -483,7 +502,7 @@ async function updateFromInput(ctx: AiToolContext, input: z.infer<typeof UPDATE_
     estimate: input.estimate,
     labels: input.labels,
     assignee: input.assignee === undefined ? undefined : input.assignee.trim() || null,
-    acceptance: toAcceptance(input.acceptance, cur?.acceptance),
+    acceptance: toAcceptance(input.acceptance, cur.acceptance),
     dueAt: isoOrNull(input.dueAt),
     startAt: isoOrNull(input.startAt),
   };
@@ -502,10 +521,7 @@ async function updateFromInput(ctx: AiToolContext, input: z.infer<typeof UPDATE_
   if (input.feature !== undefined) {
     if (input.feature === "") patch.featureRef = null;
     else {
-      if (projectId === undefined) {
-        const [cur] = await ctx.db.select({ projectRef: tasks.projectRef }).from(tasks).where(eq(tasks.id, t.id));
-        projectId = projectIdOfRef(cur?.projectRef);
-      }
+      if (projectId === undefined) projectId = projectIdOfRef(cur.projectRef);
       const f = await look.resolveFeature(ctx, projectId, input.feature);
       if ("error" in f) return f;
       patch.featureRef = f.ref;
@@ -514,10 +530,7 @@ async function updateFromInput(ctx: AiToolContext, input: z.infer<typeof UPDATE_
   if (input.cycle !== undefined) {
     if (input.cycle === "") patch.cycleId = null;
     else {
-      if (projectId === undefined) {
-        const [cur] = await ctx.db.select({ projectRef: tasks.projectRef }).from(tasks).where(eq(tasks.id, t.id));
-        projectId = projectIdOfRef(cur?.projectRef);
-      }
+      if (projectId === undefined) projectId = projectIdOfRef(cur.projectRef);
       const c = await look.resolveCycle(ctx, projectId, input.cycle);
       if ("error" in c) return c;
       patch.cycleId = c.id;
@@ -533,15 +546,133 @@ async function updateFromInput(ctx: AiToolContext, input: z.infer<typeof UPDATE_
     }
   }
   if (Object.values(patch).every((v) => v === undefined)) return { error: "nothing to update" };
-  const before = await cycleOf(ctx, t.id);
-  const row = await updateWorkItem(ctx.db, t.id, patch, actorOf(ctx), { ifVersion: input.ifVersion });
+  const row = await updateWorkItem(ctx.db, t.id, patch, actorOf(ctx), { ifVersion: input.ifVersion, cur });
   if (row && "error" in row) return conflictResult(ctx, row.current);
   if (!row) return { error: "work item not found" };
   return {
     updated: { identifier: row.identifier, title: row.title, version: row.version, ...(patch.assignee !== undefined ? { assignee: row.assignee } : {}) },
     ...(input.status === "done" ? openCriteria(row) : {}),
-    ...(await refiled(ctx, row, patch.cycleId !== undefined ? patch.cycleId : before)),
+    ...(await refiled(ctx, row, patch.cycleId !== undefined ? patch.cycleId : cur.cycleId)),
   };
+}
+
+/** Module / cycle / label / assignee, as filters on tasks. Shared by tasks.list and tasks.next. */
+async function placeFilters(
+  ctx: AiToolContext,
+  projectId: string | null,
+  input: { module?: string; cycle?: string; label?: string; assignee?: string },
+): Promise<SQL[] | { error: string }> {
+  const out: SQL[] = [];
+  if (input.module === "none") out.push(isNull(tasks.featureRef));
+  else if (input.module) {
+    const f = await resolveFeature(ctx, projectId, input.module);
+    if ("error" in f) return { error: f.error };
+    out.push(eq(tasks.featureRef, f.ref));
+  }
+  if (input.cycle === "none") out.push(isNull(tasks.cycleId));
+  else if (input.cycle) {
+    const c = await resolveCycle(ctx, projectId, input.cycle);
+    if ("error" in c) return c;
+    out.push(eq(tasks.cycleId, c.id));
+  }
+  if (input.label) out.push(sql`${input.label.toLowerCase()} = any(${tasks.labels})`);
+  const assignee = input.assignee?.trim().toLowerCase();
+  if (assignee) out.push(assignee === "none" ? isNull(tasks.assignee) : sql`lower(${tasks.assignee}) = ${assignee}`);
+  return out;
+}
+
+/** How many ready items tasks.next tries before it gives up: each lost one was claimed by someone in between. */
+const NEXT_TRIES = 10;
+
+/** Everything tasks.get shows, in one stage: the row is known, so nothing waits for anything else. */
+async function loadDetail(ctx: AiToolContext, row: Task) {
+  const fid = row.featureRef?.startsWith("features:") ? row.featureRef.slice(9) : null;
+  const [d, [feature], [cycle], actuals] = await Promise.all([
+    getWorkItem(ctx.db, row.id),
+    fid ? ctx.db.select({ name: features.name }).from(features).where(eq(features.id, fid)) : [],
+    row.cycleId ? ctx.db.select({ name: cycles.name }).from(cycles).where(eq(cycles.id, row.cycleId)) : [],
+    actualsFor(ctx.db, [row.id]),
+  ]);
+  return d && { ...d, module: feature?.name ?? null, cycle: cycle?.name ?? null, actuals: actuals.get(row.id) ?? null };
+}
+type Detail = NonNullable<Awaited<ReturnType<typeof loadDetail>>>;
+
+/** Events of the full shape's history; comments and other changes of the short one's. */
+const HISTORY = 20;
+const SHORT_HISTORY = 3;
+/** Older comments listed by their first words. */
+const OLDER_LINES = 20;
+
+/**
+ * An item's history: the last events, plus as many of its latest comments as
+ * the caller asked for. The short shape shows 3 of each and lists the comments
+ * before them, one line each — in 14% of past reads the agent used one of
+ * those (2026-12-30 review), so it must see they exist and how to read them.
+ */
+function historyOf(d: Detail, short: boolean, comments: number | "all" | undefined) {
+  const all = d.activity.filter((a) => a.kind === "comment");
+  const wanted = comments === "all" ? all.length : (comments ?? (short ? SHORT_HISTORY : 0));
+  const full = new Set(wanted ? all.slice(-wanted) : []);
+  const recent = new Set(short ? d.activity.filter((a) => a.kind !== "comment").slice(-SHORT_HISTORY) : d.activity.slice(-HISTORY));
+  const activity = d.activity.filter((a) => full.has(a) || recent.has(a));
+  const older = short ? all.slice(0, all.length - full.size) : [];
+  if (!older.length) return { activity };
+  const lines = older.slice(-OLDER_LINES).map((c, i, shown) => {
+    const text = (c.body ?? "").replace(/\s+/g, " ").trim();
+    return `${full.size + shown.length - i}: ${c.createdAt.toISOString().slice(0, 10)} ${c.actor.replace(/^agent:/, "").split(/[/#]/)[0]} — ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`;
+  });
+  return {
+    activity,
+    olderComments: {
+      count: older.length,
+      note: `${older.length} older comment${older.length === 1 ? "" : "s"}, cut to the first words. To read one in full, pass the number before it as \`comments\`, or comments: "all".`,
+      lines,
+    },
+  };
+}
+
+function detailOf(ctx: AiToolContext, d: Detail, bundle: Awaited<ReturnType<typeof loadMilestoneBundle>>, comments?: number | "all") {
+  const short = !!ctx.compact;
+  const [item] = registerRefs(ctx, "task", "t", [summary(d.item)]);
+  const brief = (a: Detail["attachments"][number]) => ({ id: a.id, name: a.name, version: a.version, kind: a.kind, sizeBytes: a.sizeBytes, sha256: a.sha256 });
+  const byComment = Map.groupBy(d.attachments.filter((a) => a.commentId), (a) => a.commentId!);
+  const rows = <T extends object>(list: T[]) => (short ? list.map(leanRow) : list);
+  const { activity, ...older } = historyOf(d, short, comments);
+  const out = {
+    ...item,
+    notes: d.item.notes,
+    module: d.module,
+    cycle: d.cycle,
+    milestones: rows(milestonesOf(ctx, bundle, d.item)),
+    // What it really took: recorded runs plus Workbench attempts.
+    actuals: d.actuals,
+    parent: d.parent ? { identifier: d.parent.identifier, title: d.parent.title } : null,
+    subItems: rows(registerRefs(ctx, "task", "t", d.children.map(summary))),
+    // Current state, read from the relations table — not from `activity`,
+    // which is capped.
+    relations: d.relations.map((r) => ({
+      relation: r.side,
+      identifier: r.other.identifier,
+      title: r.other.title,
+      status: r.other.status,
+    })),
+    attachments: d.attachments.filter((a) => !a.commentId).map(brief),
+    ...older,
+    activity: rows(
+      activity.map((a) =>
+        a.kind === "comment"
+          ? {
+              at: a.createdAt,
+              by: a.actor,
+              commentId: a.id,
+              comment: a.body,
+              ...(byComment.has(a.id) ? { attachments: byComment.get(a.id)!.map(brief) } : {}),
+            }
+          : { at: a.createdAt, by: a.actor, [a.kind]: a.field ?? true, from: a.fromValue, to: a.toValue },
+      ),
+    ),
+  };
+  return short ? leanRow(out) : out;
 }
 
 export const taskTools: AiToolDef[] = [
@@ -693,36 +824,14 @@ export const taskTools: AiToolDef[] = [
     async execute(input, ctx) {
       const p = await resolveProject(ctx, input.project);
       if (p && "error" in p) return p;
-      let moduleFilter;
-      if (input.module) {
-        if (input.module === "none") moduleFilter = isNull(tasks.featureRef);
-        else {
-          const f = await resolveFeature(ctx, p?.id ?? null, input.module);
-          if ("error" in f) return f;
-          moduleFilter = eq(tasks.featureRef, f.ref);
-        }
-      }
-      let cycleFilter;
-      if (input.cycle) {
-        if (input.cycle === "none") cycleFilter = isNull(tasks.cycleId);
-        else {
-          const c = await resolveCycle(ctx, p?.id ?? null, input.cycle);
-          if ("error" in c) return c;
-          cycleFilter = eq(tasks.cycleId, c.id);
-        }
-      }
+      const placed = await placeFilters(ctx, p?.id ?? null, input);
+      if (!Array.isArray(placed)) return placed;
       let milestoneFilter;
       if (input.milestone) {
         const ids = await milestoneScope(ctx, p?.id ?? null, input.milestone);
         if (!Array.isArray(ids)) return ids;
         milestoneFilter = ids.length ? inArray(tasks.id, ids) : sql`false`;
       }
-      const assignee = input.assignee?.trim();
-      const assigneeFilter = !assignee
-        ? undefined
-        : assignee.toLowerCase() === "none"
-          ? isNull(tasks.assignee)
-          : sql`lower(${tasks.assignee}) = ${assignee.toLowerCase()}`;
       // Only open work can slip; a model that asked for slipping + "all" got a
       // page of done items and reported nothing slipping.
       const status = input.ready ? (input.status === "backlog" ? "backlog" : "todo") : input.slipping ? "open" : input.status;
@@ -741,11 +850,8 @@ export const taskTools: AiToolDef[] = [
         statusFilter,
         p ? eq(tasks.projectRef, `projects:${p.id}`) : undefined,
         input.search ? ilike(tasks.title, `%${input.search}%`) : undefined,
-        input.label ? sql`${input.label.toLowerCase()} = any(${tasks.labels})` : undefined,
-        moduleFilter,
-        cycleFilter,
+        ...placed,
         milestoneFilter,
-        assigneeFilter,
         input.completedSince ? gte(tasks.completedAt, new Date(input.completedSince)) : undefined,
         priorities ? inArray(tasks.priority, priorities) : undefined,
         ...(input.ready ? readyFilters(actorOf(ctx)) : []),
@@ -817,53 +923,79 @@ export const taskTools: AiToolDef[] = [
   {
     name: "tasks.get",
     description:
-      "Full detail of one work item: notes, module, cycle, the milestones it counts toward (with capability, and whether it's in by itself, through its module or through a nested milestone), sub-items, parent, relations (the full current set — blocks / blocked_by / relates / duplicates / duplicated_by, each with the other item's status), attachments (on the item and on each comment), and its recent history/comments (last 20).",
-    input: z.object({ ref: z.string().describe("Ref from tasks.list ('t3') or identifier ('ETHOS-12')") }),
+      "Full detail of one work item (`ref`), or of up to 20 in one call (`refs` → {items, failed}): notes, module, cycle, the milestones it counts toward (with capability, and whether it's in by itself, through its module or through a nested milestone), sub-items, parent, relations (the full current set — blocks / blocked_by / relates / duplicates / duplicated_by, each with the other item's status), attachments (on the item and on each comment), and its recent history and comments. " +
+      "When `olderComments` is there, those comments are cut to one line each: read them in full with `comments: 'all'` or the number shown before the one you need. A field that is absent is empty.",
+    input: z.object({
+      ref: z.string().optional().describe("Ref from tasks.list ('t3') or identifier ('ETHOS-12')"),
+      refs: z.array(z.string()).min(1).max(20).optional().describe("Instead of `ref`: several items at once"),
+      comments: z
+        .union([z.literal("all"), z.number().int().min(0).max(500)])
+        .optional()
+        .describe("How many of the latest comments to return in full, or 'all'"),
+    }),
     async execute(input, ctx) {
-      const t = await resolveTask(ctx, input.ref);
-      if ("error" in t) return t;
-      const d = await getWorkItem(ctx.db, t.id);
-      if (!d) return { error: "work item not found" };
-      const fid = d.item.featureRef?.startsWith("features:") ? d.item.featureRef.slice(9) : null;
-      const [[feature], [cycle], inMilestones, actuals] = await Promise.all([
-        fid ? ctx.db.select({ name: features.name }).from(features).where(eq(features.id, fid)) : [],
-        d.item.cycleId ? ctx.db.select({ name: cycles.name }).from(cycles).where(eq(cycles.id, d.item.cycleId)) : [],
-        milestonesOf(ctx, d.item),
-        actualsFor(ctx.db, [t.id]),
-      ]);
-      const [item] = registerRefs(ctx, "task", "t", [summary(d.item)]);
-      const brief = (a: (typeof d.attachments)[number]) => ({ id: a.id, name: a.name, version: a.version, kind: a.kind, sizeBytes: a.sizeBytes, sha256: a.sha256 });
-      const byComment = Map.groupBy(d.attachments.filter((a) => a.commentId), (a) => a.commentId!);
+      if (!!input.ref === !!input.refs) return { error: "Give either `ref` (one item) or `refs` (several)." };
+      const targets: string[] = input.refs ?? [input.ref];
+      const bundle = loadMilestoneBundle(ctx.db);
+      bundle.catch(() => {}); // awaited below; a bad ref returns before that
+      const loaded = await Promise.all(
+        targets.map(async (ref) => {
+          const t = await resolveTaskRow(ctx, ref);
+          return "error" in t ? t : ((await loadDetail(ctx, t.row)) ?? { error: "work item not found" });
+        }),
+      );
+      const b = await bundle;
+      const shaped = loaded.map((d) => ("error" in d ? d : detailOf(ctx, d, b, input.comments)));
+      if (input.ref) return shaped[0];
+      const failed = shaped.flatMap((x, n) => ("error" in x ? [{ ref: targets[n], error: x.error }] : []));
+      return { items: shaped.filter((x) => !("error" in x)), ...(failed.length ? { failed } : {}) };
+    },
+  },
+  {
+    name: "tasks.next",
+    description:
+      "Take the next piece of work: finds the project's most urgent item that can start now (a todo, started, unblocked, with no open sub-items and nobody on it — the order of tasks.list `ready: true`), claims it for you, moves it to doing, and returns it in full as {claimed, item}. Two agents calling at once get different items. {claimed: null} when nothing is ready. Release it with tasks.release if you won't do it.",
+    input: z.object({
+      project: z.string().optional().describe("Project NAME or key (default: the focused project)"),
+      module: z.string().optional().describe("Only from this module (NAME or 'm2')"),
+      cycle: z.string().optional().describe("Only from this cycle (NAME, 'c1' or 'current')"),
+      label: z.string().optional(),
+      assignee: z.string().optional().describe("Only items assigned to this person or agent; 'none' = unassigned"),
+      priority: z.enum(TASK_PRIORITIES).optional(),
+      ttlMinutes: z.number().int().min(1).max(24 * 60).optional().describe("How long the claim lasts (default 60)"),
+    }),
+    async execute(input, ctx) {
+      const p = await resolveProject(ctx, input.project);
+      if (p && "error" in p) return p;
+      if (!p) return { error: "Which project? Pass `project` (its NAME or key)." };
+      const scope = await placeFilters(ctx, p.id, input);
+      if (!Array.isArray(scope)) return scope;
+      const rows = await ctx.db
+        .select()
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.projectRef, `projects:${p.id}`),
+            eq(tasks.status, "todo"),
+            input.priority ? eq(tasks.priority, input.priority) : undefined,
+            ...scope,
+            ...readyFilters(actorOf(ctx)),
+          ),
+        )
+        .orderBy(priorityRank, asc(tasks.sortOrder), asc(tasks.id))
+        .limit(NEXT_TRIES);
+      for (const cur of rows) {
+        const got = await claimWorkItem(ctx.db, cur.id, actorOf(ctx), input.ttlMinutes ?? 60, { cur, todoOnly: true });
+        if (!got || "error" in got) continue; // another agent was faster
+        const claimed = { identifier: got.identifier, status: got.status, until: got.claimExpiresAt, version: got.version };
+        const [d, b] = await Promise.all([loadDetail(ctx, got), loadMilestoneBundle(ctx.db)]);
+        return { claimed, item: d ? detailOf(ctx, d, b) : null };
+      }
       return {
-        ...item,
-        notes: d.item.notes,
-        module: feature?.name ?? null,
-        cycle: cycle?.name ?? null,
-        milestones: inMilestones,
-        // What it really took: recorded runs plus Workbench attempts.
-        actuals: actuals.get(t.id) ?? null,
-        parent: d.parent ? { identifier: d.parent.identifier, title: d.parent.title } : null,
-        subItems: registerRefs(ctx, "task", "t", d.children.map(summary)),
-        // Current state, read from the relations table — not from `activity`,
-        // which is capped at the last 20 events.
-        relations: d.relations.map((r) => ({
-          relation: r.side,
-          identifier: r.other.identifier,
-          title: r.other.title,
-          status: r.other.status,
-        })),
-        attachments: d.attachments.filter((a) => !a.commentId).map(brief),
-        activity: d.activity.slice(-20).map((a) =>
-          a.kind === "comment"
-            ? {
-                at: a.createdAt,
-                by: a.actor,
-                commentId: a.id,
-                comment: a.body,
-                ...(byComment.has(a.id) ? { attachments: byComment.get(a.id)!.map(brief) } : {}),
-              }
-            : { at: a.createdAt, by: a.actor, [a.kind]: a.field ?? true, from: a.fromValue, to: a.toValue },
-        ),
+        claimed: null,
+        note: rows.length === NEXT_TRIES
+          ? "Other agents took every item this looked at. Call it again."
+          : "Nothing is ready in that scope: what is left is not a todo, starts later, is blocked, has open sub-items, or is held by someone.",
       };
     },
   },
@@ -876,9 +1008,9 @@ export const taskTools: AiToolDef[] = [
       ttlMinutes: z.number().int().min(1).max(24 * 60).optional().describe("How long the claim lasts (default 60)"),
     }),
     async execute(input, ctx) {
-      const t = await resolveTask(ctx, input.ref);
+      const t = await resolveTaskRow(ctx, input.ref);
       if ("error" in t) return t;
-      const row = await claimWorkItem(ctx.db, t.id, actorOf(ctx), input.ttlMinutes ?? 60);
+      const row = await claimWorkItem(ctx.db, t.id, actorOf(ctx), input.ttlMinutes ?? 60, { cur: t.row });
       if (!row) return { error: "work item not found" };
       if ("error" in row) return row;
       return { claimed: { identifier: row.identifier, status: row.status, until: row.claimExpiresAt, version: row.version } };
@@ -909,15 +1041,9 @@ export const taskTools: AiToolDef[] = [
       ifVersion: IF_VERSION,
     }),
     async execute(input, ctx) {
-      const t = await resolveTask(ctx, input.ref);
+      const t = await resolveTaskRow(ctx, input.ref);
       if ("error" in t) return t;
-      const refused = await agentStatusRefusal(ctx, t.id, input.status);
-      if (refused) return refused;
-      const before = await cycleOf(ctx, t.id);
-      const row = await updateWorkItem(ctx.db, t.id, { status: input.status }, actorOf(ctx), { ifVersion: input.ifVersion });
-      if (row && "error" in row) return conflictResult(ctx, row.current);
-      if (!row) return { error: "work item not found" };
-      return { updated: { identifier: row.identifier, status: row.status, version: row.version }, ...(input.status === "done" ? openCriteria(row) : {}), ...(await refiled(ctx, row, before)) };
+      return moveTo(ctx, t.row, input.status, input.ifVersion);
     },
   },
   {
@@ -930,14 +1056,16 @@ export const taskTools: AiToolDef[] = [
   {
     name: "tasks.comment",
     description:
-      "Add a markdown comment to a work item's discussion (findings, a brief, a question, a status note — up to 100 KB+). Optional `attachments` are stored durably and linked to this comment in the same call.",
+      "Add a markdown comment to a work item's discussion (findings, a brief, a question, a status note — up to 100 KB+). Optional `attachments` are stored durably and linked to this comment in the same call. Pass `status` to move the item in the same call (as tasks.setStatus does).",
     input: z.object({
       ref: z.string().describe("Ref from tasks.list ('t3') or identifier ('ETHOS-12')"),
       body: z.string().min(1).describe("Markdown"),
       attachments: z.array(z.object(fileInput)).max(20).optional(),
+      status: z.enum(TASK_STATUSES).optional().describe("Also move the item to this state"),
+      ifVersion: IF_VERSION,
     }),
     async execute(input, ctx) {
-      const t = await resolveTask(ctx, input.ref);
+      const t = await resolveTaskRow(ctx, input.ref);
       if ("error" in t) return t;
       // Read + validate every file first, so a bad one leaves no half-made comment.
       const files = [];
@@ -946,7 +1074,21 @@ export const taskTools: AiToolDef[] = [
         if ("error" in r) return { error: `${r.error} Nothing was posted.` };
         files.push({ ...r, kind: f.kind, caption: f.caption });
       }
-      const c = await addComment(ctx.db, t.id, input.body, actorOf(ctx));
+      if (!input.body.trim()) return { error: "Comment is empty" };
+      // The move first: it is the part that can be refused, and then nothing is posted.
+      const moved = input.status ? await moveTo(ctx, t.row, input.status, input.ifVersion) : null;
+      if (moved && "error" in moved) return moved;
+      if (!moved && input.ifVersion !== undefined && t.row.version !== input.ifVersion) {
+        const keys = await projectKeyMap(ctx.db, projectIdsOf([t.row]));
+        return conflictResult(ctx, { ...t.row, identifier: identifierOf(t.row, keys) });
+      }
+      let c;
+      try {
+        c = await addComment(ctx.db, t.id, input.body, actorOf(ctx));
+      } catch (e) {
+        if (!moved) throw e;
+        return { error: `The item is now ${input.status}, but the comment was NOT posted (${describeError(e)}). Post it again without \`status\`.` };
+      }
       const attached = [];
       const failed = [];
       for (const f of files) {
@@ -957,7 +1099,7 @@ export const taskTools: AiToolDef[] = [
           failed.push({ name: f.name, error: e instanceof Error ? e.message : String(e) });
         }
       }
-      return { commented: true, commentId: c.id, ...(files.length ? { attached } : {}), ...(failed.length ? { failed } : {}) };
+      return { commented: true, commentId: c.id, ...moved, ...(files.length ? { attached } : {}), ...(failed.length ? { failed } : {}) };
     },
   },
   {

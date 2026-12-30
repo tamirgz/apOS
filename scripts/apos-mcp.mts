@@ -46,11 +46,15 @@ const { randomUUID } = await import("node:crypto");
 const { EXPOSED, actorFor } = await import("@/core/ai/tool-surface");
 const { toWireName } = await import("@/core/ai/provider");
 const { db, sql } = await import("@/core/db/client");
+const { compactReply, readsAsText } = await import("@/core/ai/compact");
+const { renameFields } = await import("@/core/ai/field-aliases");
+const { logCall } = await import("@/core/ai/call-log");
 const { MEMORY_MCP_TOOLS, callerProject } = await import("@/core/ai/memory-tools");
 // Open the first connection now, while the client is still initializing, so
 // the first tool call doesn't pay the connect + TLS handshake.
 void sql`select 1`.catch(() => {});
 type AiToolContext = import("@/core/modules/types.server").AiToolContext;
+type ToolCall = import("@/core/ai/call-log").ToolCall;
 type ZodObject = import("zod").ZodObject<import("zod").ZodRawShape>;
 
 const prefix = process.env.APOS_ACTOR?.trim() || "";
@@ -88,7 +92,8 @@ const server = new McpServer(
       "Docs are a project's named, versioned documents for durable state that is not work (resume notes, standing decisions, open questions): read with docs.get, write with docs.put passing expectedVersion so a concurrent writer is never overwritten unseen; every version from the last 7 days is kept, then each day's last one. " +
       "Name projects by NAME or key, never by id. When you commit code for an item, put its identifier in the commit message — apOS links the commit to it. " +
       "To have the merge finish the item, write 'Closes KEY-12' (also fixes / resolves) as a statement of its own, with nothing after the id, in a commit message, a merge commit's message, or the squash-merge title or message (a PR description counts only if it becomes the squash or merge message): within ~10 minutes of it landing on the main line of that project's own repo apOS sets the item to done as of that commit. A bare 'KEY-12' only links, so a multi-part item stays open until the part that says 'Closes'. The rule: the closing line is a paragraph of its own, next to nothing but other closing lines, 'Part of KEY-3' lines and trailers such as Co-Authored-By; and nothing else in the message says work remains ('part 1 of 3', 'Part 2 follows', 'Not done: …', 'Do not merge yet'). Any other wording around it ('closes KEY-12 in part', 'Before release, close KEY-12', a quote, a code block) closes nothing: the item stays open and gets a note saying so. " +
-      "Starting in a repo: projects.find answers which project it belongs to; projects.setRepo connects one. " +
+      "Starting in a repo: projects.find answers which project it belongs to; projects.setRepo connects one. projects.brief then says where it stands in one short answer. " +
+      "Fewer calls: tasks.next picks the next ready item and claims it for you; tasks.get takes several items as `refs`; tasks.comment also moves the item when you pass `status`. tasks.get shows the last 3 comments in full and one line for each older one; `comments: \"all\"` (or a number) gives their text. " +
       "Lists: tasks.list returns at most 100 items and says so when more match; pass page: true and follow `next` to read them all. ready: true gives the items that can start now, most urgent first. To plan, use tasks.createMany and tasks.updateMany (one call, a result per item). " +
       "To follow a project, keep the `next` cursor of tasks.changes and pass it as `since`: you get only what changed. webhooks.create has apOS call an address instead. " +
       "Done means its acceptance criteria are met: closing with open ones works but answers with a warning. Record evidence with a criterion. Report each run or QA verdict with runs.record (minutes, cost, tokens, verdict); tasks.get and runs.summary give the actuals back. " +
@@ -122,25 +127,36 @@ for (const t of tools) {
       // `notes`) is an error naming it — never silently dropped while the
       // call reports success.
       inputSchema: (t.input as ZodObject).strict(),
-      annotations: { destructiveHint: t.risk === "approval", readOnlyHint: /\.(list|get|attachments|history|diff|search|changes|find|summary)$/.test(t.name) },
+      annotations: { destructiveHint: t.risk === "approval", readOnlyHint: /\.(list|get|attachments|history|diff|search|changes|find|summary|brief)$/.test(t.name) },
     },
     async (args: unknown) => {
+      const started = performance.now();
+      const done = <T extends { content: { text: string }[]; isError: boolean }>(reply: T, outcome: ToolCall["outcome"]) => {
+        const chars = reply.content.reduce((n, c) => n + c.text.length, 0);
+        logCall({ tool: t.name, via: "mcp", actor, ms: Math.round(performance.now() - started), in: JSON.stringify(args ?? {}).length, out: chars, outcome });
+        return reply;
+      };
       try {
         const parsed = t.input.parse(args ?? {});
         // Memory tools run directly: they have no approval tier, and their
         // refusals (stale version, wrong project, limits) are thrown as errors.
         if (memoryNames.has(t.name)) await resolveCaller();
         const callCtx = noticed();
-        const out = memoryNames.has(t.name) ? await t.execute(parsed, callCtx) : await invokeTool(t, parsed, callCtx);
+        const full = memoryNames.has(t.name) ? await t.execute(parsed, callCtx) : await invokeTool(t, parsed, callCtx);
+        const out = ctx.compact ? compactReply(t.name, full) : full;
         const isError = !!out && typeof out === "object" && "error" in out;
+        const pending = !!out && typeof out === "object" && "pending_approval" in out;
         // The answer stays one JSON block; what it can't say in its own shape
         // (a list cut at its limit) follows as a second one.
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(out, null, 1) }, ...(callCtx.notices ?? []).map((n) => ({ type: "text" as const, text: `Note: ${n}` }))],
-          isError,
-        };
+        return done(
+          {
+            content: [{ type: "text" as const, text: JSON.stringify(out) ?? "null" }, ...(callCtx.notices ?? []).map((n) => ({ type: "text" as const, text: `Note: ${n}` }))],
+            isError,
+          },
+          !isError ? (pending ? "pending" : "ok") : (out as { error: unknown }).error === "conflict" ? "conflict" : "error",
+        );
       } catch (e) {
-        return { content: [{ type: "text" as const, text: `error: ${describeError(e)}` }], isError: true };
+        return done({ content: [{ type: "text" as const, text: `error: ${describeError(e)}` }], isError: true }, "error");
       }
     },
   );
@@ -148,6 +164,9 @@ for (const t of tools) {
 
 server.server.oninitialized = () => {
   setActor(actorFor(prefix, server.server.getClientVersion(), sessionId));
+  // An agent reads the reply as text and gets the short one. A script (the
+  // ETHOS gate, the apm import) reads fields and gets every one of them.
+  ctx.compact = readsAsText(server.server.getClientVersion());
   console.error(`[apos-mcp] client → acting as agent:${actor}`);
 };
 
@@ -160,4 +179,14 @@ const shutdown = async () => {
 transport.onclose = shutdown;
 process.stdin.on("end", shutdown);
 await server.connect(transport);
+// Read a misnamed field (`text` for a comment's `body`) as the one meant,
+// before the strict check above refuses the call.
+const byWireName = new Map(tools.map((t) => [toWireName(t.name), t]));
+const receive = transport.onmessage;
+transport.onmessage = (message) => {
+  const call = message as { method?: string; params?: { name?: string; arguments?: unknown } };
+  const tool = call.method === "tools/call" ? byWireName.get(call.params?.name ?? "") : undefined;
+  if (tool && call.params) call.params.arguments = renameFields(tool.input, call.params.arguments, new Set());
+  receive?.(message);
+};
 console.error(`[apos-mcp] ready — ${tools.length} tools as agent:${actor}`);

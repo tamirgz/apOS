@@ -24,6 +24,7 @@
     "test:commits": "tsx scripts/test-commit-log.mts",
     "test:when": "tsx scripts/test-when.mts",
     "test:feed": "tsx scripts/test-feed.mts",
+    "test:agent-calls": "tsx scripts/test-agent-calls.mts",
     "test:planner": "tsx scripts/test-planner.mts",
     "test:inbox-split": "tsx scripts/test-inbox-split.mts"
   },

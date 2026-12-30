@@ -17,7 +17,7 @@ setTimeout(() => fail("no answer within 60 seconds"), 60_000).unref();
 
 const client = new Client({ name: "apos-release-check", version: "1" });
 try {
-  await client.connect(new StdioClientTransport({ command, env: { ...process.env, APOS_ACTOR: "release-check" } as Record<string, string> }));
+  await client.connect(new StdioClientTransport({ command, env: { ...process.env, APOS_ACTOR: "release-check", APOS_CALL_LOG: "off" } as Record<string, string> }));
   const { tools } = await client.listTools();
   if (tools.length < 20) fail(`only ${tools.length} tools`);
   for (const [name, args] of [

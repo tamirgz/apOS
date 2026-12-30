@@ -5,7 +5,7 @@ import { shortDate } from "@/core/ui/time";
 import { useLiveEvents } from "@/core/ui/useLiveEvents";
 import { useNow } from "@/core/ui/useNow";
 import type { WorkItem } from "../core";
-import type { MilestoneInfo, MilestoneStats } from "../milestone-scope";
+import { currentStage, type MilestoneStats } from "../milestone-scope";
 import type { WorkData } from "../queries";
 import type { TaskStatus } from "../schema";
 import { addDays, BigNumber, byPressing, daysLate, isLate, ItemRow, nextStep, plural, SidePanel, SpanAxis, SpanBar, SpanGrid, spanOf, SplitBar, weekStart, workDaysLeft } from "./pj-kit";
@@ -26,9 +26,6 @@ const DOORS: { id: PanelId; label: string }[] = [
 /** Rows on the first screen; the tabs hold the rest. */
 const MODULES = 8;
 const NEXT = 7;
-
-/** The stage being worked on: the first active one, else the first still planned. */
-export const currentStage = (all: MilestoneInfo[]) => all.find((m) => m.status === "active") ?? all.find((m) => m.status === "planned");
 
 /**
  * A project on one screen: how much is open, how the week and the current stage

@@ -924,9 +924,19 @@ dialog.pj-side::backdrop {
 .pj-dec > b {
   font-weight: 600;
 }
-.pj-dec > i {
-  font-style: normal;
-  opacity: 0.5;
+.pj-dec:hover > span {
+  color: var(--color-ink);
+}
+.pj-dec-more {
+  display: grid;
+  gap: 8px;
+  margin-left: calc((100% - 98px) * 0.535 + 42px);
+  padding: 0 56px 14px 0;
+}
+.pj-dec-more > p {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--color-ink);
 }
 .pj-dec[aria-expanded="true"] > span {
   white-space: normal;

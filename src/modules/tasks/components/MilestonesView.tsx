@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { Fragment, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronRight, Circle, Diamond, Flag, Lock, MinusCircle, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Circle, Diamond, Flag, Lock, MinusCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { Markdown } from "@/core/ui/Markdown";
 import { shortDate } from "@/core/ui/time";
 import { useNow } from "@/core/ui/useNow";
 import type { WorkItem } from "../core";
 import {
+  currentStage,
   milestoneResolver,
   milestoneStats,
   OUTLOOK_META,
@@ -31,6 +32,7 @@ import type { WorkFeature, WorkProject } from "../queries";
 import { STATUS_META } from "../states";
 import { MILESTONE_STATUSES, type MilestoneStatus, type TaskStatus } from "../constants";
 import { dateInput } from "./CyclePanel";
+import { BigNumber, daysLate, plural, SplitBar } from "./pj-kit";
 import { ContentPicker, CriteriaEditor, NewMilestone, RequiresEditor, useMilestoneWrite } from "./MilestoneEdit";
 
 const DAY = 86_400_000;
@@ -209,6 +211,121 @@ function MilestoneCard({
   );
 }
 
+/** What a stage says about its date, in as few words as it takes. */
+function stageDate(m: MilestoneInfo, now: number) {
+  if (m.status === "cancelled") return { text: "cancelled", late: false };
+  if (m.status === "done") return { text: m.doneAt ? `reached ${shortDate(m.doneAt)}` : "reached", late: false };
+  if (!m.targetAt) return { text: "no date", late: false };
+  const late = daysLate(m.targetAt, now) > 0;
+  return { text: `${late ? "was due" : "due"} ${shortDate(m.targetAt)}`, late };
+}
+
+/**
+ * One project's stages as a path, and the stage being worked on in full: how
+ * much is left, when it lands at today's pace, and which parts hold it back.
+ */
+function StagePath({ all, stats, onOpen }: { all: MilestoneInfo[]; stats: Map<string, MilestoneStats>; onOpen: (id: string) => void }) {
+  const now = useNow();
+  const { pending, write } = useMilestoneWrite();
+  const [dating, setDating] = useState(false);
+  const cur = currentStage(all);
+  const s = cur && stats.get(cur.id);
+  const late = cur?.targetAt && s && s.open > 0 ? daysLate(cur.targetAt, now) : 0;
+  const parts = (s?.capabilities ?? []).filter((c) => c.total > 0).sort((a, b) => Number(a.id === null) - Number(b.id === null));
+  const saveDate = (v: string) => {
+    setDating(false);
+    if (cur && v && v !== (cur.targetAt ? dateInput(cur.targetAt) : "")) write(() => updateMilestoneAction(cur.id, { targetAt: new Date(`${v}T12:00`) }), "Couldn't move the date");
+  };
+
+  return (
+    <>
+      <div className="glass pj-path">
+        {all.map((m) => {
+          const d = stageDate(m, now);
+          return (
+            <button key={m.id} type="button" onClick={() => onOpen(m.id)} title={`Open ${m.name}`} className={cn(m.status === "done" && "done", m.id === cur?.id && "now", m.id === cur?.id && !d.late && "ok", m.status === "cancelled" && "opacity-50")}>
+              <span className="rail" aria-hidden>
+                <i />
+                <u />
+              </span>
+              <b dir="auto">{m.name}</b>
+              <span className="tabular-nums">{stats.get(m.id)?.total ? `${stats.get(m.id)!.pct}%` : "empty"}</span>
+              <small className={cn(d.late && "!text-flare")}>{d.text}</small>
+            </button>
+          );
+        })}
+      </div>
+      {cur && s && (
+        <div className="grid items-stretch gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
+          <section className="pj-card pj-fill" aria-label="The current stage">
+            <div className="pj-row">
+              <div className="pj-t">{cur.name}, the current stage</div>
+              {late > 0 && <span className="pj-pill late">{late}d late</span>}
+            </div>
+            <BigNumber n={s.open} of={s.open === 1 ? "item left" : "items left"} />
+            <SplitBar done={s.done} todo={s.open} />
+            <p className="text-[13.5px] opacity-80">
+              {s.done} of {s.total} done
+            </p>
+            {s.open > 0 && (
+              <p className="text-[13.5px] opacity-80">
+                {s.forecastAt == null ? (
+                  "Nothing finished lately, so there is no end date yet."
+                ) : s.forecastBeyond ? (
+                  "At today's pace it takes more than three years."
+                ) : (
+                  <>
+                    At today&apos;s pace it finishes about <b>{shortDate(new Date(s.forecastAt))}</b>.
+                  </>
+                )}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {dating ? (
+                <input
+                  type="date"
+                  autoFocus
+                  aria-label={`New date for ${cur.name}`}
+                  defaultValue={(cur.targetAt ? dateInput(cur.targetAt) : "")}
+                  className="pj-date"
+                  onBlur={(e) => saveDate(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") setDating(false);
+                  }}
+                />
+              ) : (
+                <button type="button" className="pj-btn" disabled={pending} onClick={() => setDating(true)}>
+                  {cur.targetAt ? "Move the date" : "Set a date"}
+                </button>
+              )}
+              <button type="button" className="pj-btn" onClick={() => onOpen(cur.id)}>
+                {s.open ? `See the ${plural(s.open, "item")}` : "Open the stage"}
+              </button>
+            </div>
+          </section>
+          <section className="glass pj-card" aria-label="What is left in it">
+            <div className="pj-t">What is left in it</div>
+            {parts.length ? (
+              <div>
+                {parts.map((c) => (
+                  <div key={c.id ?? "loose"} className="pj-part">
+                    <span dir="auto">{c.id === null && parts.length > 1 ? "Other content" : c.name}</span>
+                    <SplitBar done={c.done} todo={c.total - c.done} />
+                    <span className="tabular-nums">{c.total === c.done ? "done" : `${c.total - c.done} left`}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="my-auto text-sm text-ink-dim">Nothing is in this stage yet. Open it to add modules and items.</p>
+            )}
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * Milestones: a project's product stages in roadmap order (Visibility → MVP →
  * …), each with how much of its content is delivered, the target against the
@@ -237,6 +354,29 @@ export function MilestonesView({
   for (const m of shown) groups.set(projectId ? "" : m.projectId, [...(groups.get(projectId ? "" : m.projectId) ?? []), m]);
   const count = (f: Filter) => bundle.milestones.filter((m) => inFilter(m, f)).length;
   const late = bundle.milestones.filter((m) => stats.get(m.id)?.outlook === "late").length;
+  const created = (id: string) => {
+    setAdding(false);
+    onOpen(id);
+  };
+
+  if (projectId && bundle.milestones.length) {
+    const all = orderMilestones(bundle.milestones);
+    const live = all.filter((m) => m.status !== "cancelled");
+    return (
+      <div className="flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-[14.5px] tabular-nums text-ink-dim">
+            {live.filter((m) => m.status === "done").length} of {plural(live.length, "stage")} reached
+          </span>
+          <button type="button" onClick={() => setAdding((v) => !v)} className="wk-btn primary ml-auto">
+            New milestone
+          </button>
+        </div>
+        {adding && <NewMilestone projectId={projectId} onCancel={() => setAdding(false)} onCreated={created} />}
+        <StagePath all={all} stats={stats} onOpen={onOpen} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -265,10 +405,7 @@ export function MilestonesView({
         <NewMilestone
           projectId={projectId}
           onCancel={() => setAdding(false)}
-          onCreated={(id) => {
-            setAdding(false);
-            onOpen(id);
-          }}
+          onCreated={created}
         />
       )}
 
@@ -964,53 +1101,5 @@ export function MilestonePage({
         </aside>
       </div>
     </div>
-  );
-}
-
-// ── the Overview strip ──────────────────────────────────────────────────────
-
-/** The project's stages in order on its Overview — each links to its page. */
-export function MilestoneStrip({ bundle, items }: { bundle: MilestoneBundle; items: WorkItem[] }) {
-  const { stats } = useMilestoneStats(bundle, items);
-  const ms = orderMilestones(bundle.milestones).filter((m) => m.status !== "cancelled");
-  if (!ms.length) return null;
-  return (
-    <section aria-label="Milestones" className="glass flex flex-col gap-3 rounded-2xl p-5">
-      <header className="flex items-center gap-2">
-        <h3 className="wk-sec-h">
-          <Flag className="size-3" /> Milestones
-        </h3>
-        <Link href="?tab=milestones" className="ml-auto text-[11.5px] text-ink-faint transition hover:text-ink">
-          All milestones
-        </Link>
-      </header>
-      <ol className="flex flex-wrap items-stretch gap-2">
-        {ms.map((m, i) => {
-          const s = stats.get(m.id)!;
-          return (
-            <li key={m.id} className="flex min-w-[180px] flex-1 items-center gap-2">
-              {i > 0 && <ArrowRight className="size-3.5 shrink-0 text-ink-faint" aria-hidden />}
-              <Link
-                href={`?tab=milestones&milestone=${m.id}`}
-                className="group flex min-w-0 flex-1 flex-col gap-2 rounded-xl border border-ion/10 bg-ink/[0.03] p-3 transition hover:border-ion/25"
-              >
-                <span className="flex items-center gap-2">
-                  <MilestoneGlyph outlook={s.outlook} size={13} />
-                  <span dir="auto" className="min-w-0 flex-1 truncate text-[13.5px] text-ink group-hover:text-plasma">
-                    {m.name}
-                  </span>
-                  <span className="font-display text-[15px] tabular-nums text-ink">{s.total ? `${s.pct}%` : "—"}</span>
-                </span>
-                <MilestoneBar s={s} />
-                <span className="flex items-center justify-between gap-2 text-[11px]">
-                  <span style={{ color: OUTLOOK_META[s.outlook].color }}>{OUTLOOK_META[s.outlook].label}</span>
-                  <span className="font-mono tabular-nums text-ink-faint">{m.targetAt ? shortDate(m.targetAt) : "no target"}</span>
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
   );
 }

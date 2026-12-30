@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useLiveEvents } from "@/core/ui/useLiveEvents";
 import type { WorkItem } from "../core";
 import type { MilestoneBundle } from "../milestone-scope";
+import type { WorkFeature } from "../queries";
 
 type Kind = "own" | "live" | "elsewhere";
 const WAIT: Record<Kind, number> = {
@@ -19,7 +20,7 @@ const WAIT: Record<Kind, number> = {
 const BURST_MS = 5000;
 
 const RefreshContext = createContext<(() => void) | null>(null);
-const DataContext = createContext<{ bundle: MilestoneBundle; items: WorkItem[] } | null>(null);
+const DataContext = createContext<{ bundle: MilestoneBundle; items: WorkItem[]; features: WorkFeature[] } | null>(null);
 
 /**
  * Reload the page's data after a write. On the Work surface every write and
@@ -87,14 +88,16 @@ export function WorkLiveProvider({
   refresh,
   bundle,
   items,
+  features,
   children,
 }: {
   refresh: () => void;
   bundle: MilestoneBundle;
   items: WorkItem[];
+  features: WorkFeature[];
   children: ReactNode;
 }) {
-  const data = useMemo(() => ({ bundle, items }), [bundle, items]);
+  const data = useMemo(() => ({ bundle, items, features }), [bundle, items, features]);
   return (
     <RefreshContext value={refresh}>
       <DataContext value={data}>{children}</DataContext>
@@ -102,5 +105,5 @@ export function WorkLiveProvider({
   );
 }
 
-/** The surface's milestones and items, for parts of the page rendered by the server. */
+/** The surface's milestones, items and modules, for parts of the page rendered by the server. */
 export const useWorkSurface = () => useContext(DataContext);

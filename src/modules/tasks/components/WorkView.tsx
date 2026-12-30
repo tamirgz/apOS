@@ -481,7 +481,7 @@ function WorkSurface({
   );
 
   return (
-    <WorkLiveProvider refresh={refresh} bundle={data.milestones} items={items}>
+    <WorkLiveProvider refresh={refresh} bundle={data.milestones} items={items} features={data.features}>
       <div className="flex flex-col gap-4">
         <Header head={header} late={late} onLate={showLate} onNeedsYou={() => openPanel("needs")} />
 

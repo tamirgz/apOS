@@ -27,6 +27,7 @@ const RUN_TOOLS = [
   "milestones__list",
   "milestones__get",
   "projects__list",
+  "projects__brief",
 ];
 
 export function aposMcpServer(actor: string): { command: string; env: Record<string, string> } | null {

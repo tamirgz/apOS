@@ -13,7 +13,7 @@ import { compactReply } from "./compact";
 import { aliasFor, aliasNote, renameFields } from "./field-aliases";
 import { describeError, invokeTool } from "./invoke-tool";
 import { getAllTools } from "./tool-registry";
-import { actorFor, EXPOSED } from "./tool-surface";
+import { actorFor, callerId, EXPOSED } from "./tool-surface";
 
 const EXIT = { ok: 0, error: 1, usage: 2, conflict: 3, pending: 4, partial: 5 } as const;
 
@@ -21,6 +21,8 @@ export type CliCall = {
   argv: string[];
   /** The caller's APOS_ACTOR. */
   actor: string;
+  /** The agent session the caller runs in, if any: see callerId. */
+  session?: string;
   /** The folder the caller works in: projects.find looks there. */
   callerCwd?: string;
   /** What `field=@-` reads. */
@@ -180,7 +182,7 @@ async function run(call: CliCall, note: (line: string) => void, seen: { tool: st
 
   // Credited like an MCP session: no user present, so approval-tier calls park.
   const sessionId = randomUUID();
-  const actor = actorFor(call.actor.trim(), { name: "apos-cli" }, sessionId);
+  const actor = actorFor(call.actor.trim(), { name: "apos-cli" }, callerId({ session: call.session, actor: call.actor, cwd: call.callerCwd }));
   seen.actor = actor;
   let out: unknown;
   const notices: string[] = [];

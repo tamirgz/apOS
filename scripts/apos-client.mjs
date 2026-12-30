@@ -57,7 +57,7 @@ function runAlone() {
 }
 
 /** The settings a call depends on. A process started under other ones must not answer it. */
-const setting = (/** @type {string} */ k) => /^(HOME|TZ|NODE_ENV|NODE_EXTRA_CA_CERTS|DATABASE_URL|PG[A-Z]+|(AIOS|APP|APOS)_\w+|\w+_(BASE_URL|MODEL))$/.test(k) && !["APOS_ACTOR", "APOS_CALLER_CWD", "APOS_DAEMON"].includes(k);
+const setting = (/** @type {string} */ k) => /^(HOME|TZ|NODE_ENV|NODE_EXTRA_CA_CERTS|DATABASE_URL|PG[A-Z]+|(AIOS|APP|APOS)_\w+|\w+_(BASE_URL|MODEL))$/.test(k) && !["APOS_ACTOR", "APOS_SESSION", "APOS_CALLER_CWD", "APOS_DAEMON"].includes(k);
 const settings = Object.fromEntries(Object.entries(process.env).filter(([k]) => setting(k)).sort());
 
 function socketPath() {
@@ -131,7 +131,7 @@ if (!link) runAlone();
 else {
   const { s, lines } = link;
   readTexts();
-  s.write(`${JSON.stringify({ argv, actor: process.env.APOS_ACTOR ?? "", callerCwd: process.env.APOS_CALLER_CWD, texts })}\n`);
+  s.write(`${JSON.stringify({ argv, actor: process.env.APOS_ACTOR ?? "", session: process.env.APOS_SESSION || process.env.CLAUDE_CODE_SESSION_ID, callerCwd: process.env.APOS_CALLER_CWD, texts })}\n`);
   const next = async () => {
     const l = await lines.next().catch(() => ({ done: true, value: "" }));
     return l.done ? null : JSON.parse(l.value);

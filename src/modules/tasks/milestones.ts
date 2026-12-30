@@ -10,24 +10,28 @@ import { milestoneCapabilities, milestoneContent, milestones } from "./schema";
  * index, falling back to the label snapshotted when it was added.
  */
 export async function loadMilestoneBundle(db: Db, projectId?: string): Promise<MilestoneBundle> {
-  const ms = await db
-    .select()
-    .from(milestones)
-    .where(projectId ? eq(milestones.projectId, projectId) : undefined)
-    .orderBy(asc(milestones.sortOrder), asc(milestones.createdAt));
-  if (!ms.length) return { milestones: [], capabilities: [], content: [] };
-  const ids = ms.map((m) => m.id);
-  const [caps, rows] = await Promise.all([
-    db.select().from(milestoneCapabilities).where(inArray(milestoneCapabilities.milestoneId, ids)),
-    db.select().from(milestoneContent).where(inArray(milestoneContent.milestoneId, ids)).orderBy(asc(milestoneContent.createdAt)),
+  // One stage: each part finds its milestones by subquery, so none waits for
+  // another's round trip.
+  const mine = projectId ? db.select({ id: milestones.id }).from(milestones).where(eq(milestones.projectId, projectId)) : undefined;
+  const contentOf = mine ? inArray(milestoneContent.milestoneId, mine) : undefined;
+  const [ms, caps, rows, hits] = await Promise.all([
+    db
+      .select()
+      .from(milestones)
+      .where(projectId ? eq(milestones.projectId, projectId) : undefined)
+      .orderBy(asc(milestones.sortOrder), asc(milestones.createdAt)),
+    db.select().from(milestoneCapabilities).where(mine ? inArray(milestoneCapabilities.milestoneId, mine) : undefined),
+    db.select().from(milestoneContent).where(contentOf).orderBy(asc(milestoneContent.createdAt)),
+    db
+      .select({ kind: searchIndex.kind, sourceId: searchIndex.sourceId, title: searchIndex.title, href: searchIndex.href })
+      .from(searchIndex)
+      .where(
+        inArray(
+          searchIndex.sourceId,
+          db.select({ id: milestoneContent.targetId }).from(milestoneContent).where(and(eq(milestoneContent.kind, "entity"), contentOf)),
+        ),
+      ),
   ]);
-  const entityIds = [...new Set(rows.filter((r) => r.kind === "entity").map((r) => r.targetId))];
-  const hits = entityIds.length
-    ? await db
-        .select({ kind: searchIndex.kind, sourceId: searchIndex.sourceId, title: searchIndex.title, href: searchIndex.href })
-        .from(searchIndex)
-        .where(inArray(searchIndex.sourceId, entityIds))
-    : [];
   const hitOf = new Map(hits.map((h) => [`${h.kind}:${h.sourceId}`, h]));
   const content: ContentInfo[] = rows.map((r) => {
     const h = r.kind === "entity" ? hitOf.get(`${r.entityKind}:${r.targetId}`) : undefined;

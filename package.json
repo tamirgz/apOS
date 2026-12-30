@@ -14,6 +14,7 @@
     "db:studio": "drizzle-kit studio",
     "test:memory": "tsx scripts/test-memory.mts",
     "test:work": "tsx --env-file=.env.local scripts/test-work.mts",
+    "test:work-live": "tsx scripts/test-work-live.mts",
     "test:stats": "tsx scripts/test-stats.mts",
     "test:approvals": "tsx --env-file=.env.local scripts/test-approvals.mts",
     "test:timebox": "tsx --env-file=.env.local scripts/test-timebox-sync.mts",

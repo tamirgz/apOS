@@ -1,5 +1,7 @@
 import { lastActiveLabel } from "@/core/ui/time";
 import Link from "next/link";
+import { isUuid } from "@/core/ai/refs";
+import { db } from "@/core/db/client";
 import { Download, GitBranch } from "lucide-react";
 import type { ModuleRouteProps } from "@/core/modules/types.server";
 import { GlassPanel } from "@/core/ui/GlassPanel";
@@ -23,52 +25,57 @@ import { ProjectAttention } from "../components/ProjectAttention";
 import { DeleteProjectButton } from "../components/DeleteProjectButton";
 import { ProjectNotes } from "../components/ProjectNotes";
 import { ProjectFiles } from "../components/ProjectFiles";
-import { ProjectDecisions } from "../components/ProjectDecisions";
+import { PrefetchDecisions, ProjectDecisionsTab } from "../components/ProjectDecisionsTab";
 import { ProjectDocs } from "../components/ProjectDocs";
 import { StatusCycleButton } from "../components/StatusCycleButton";
 import { ProjectTitle } from "../components/ProjectTitle";
 import { WorkView } from "../../tasks/components/WorkView";
-import { MilestoneStrip } from "../../tasks/components/MilestonesView";
+import { ProjectMilestoneStrip } from "../../tasks/components/ProjectMilestoneStrip";
+import { packWork } from "../../tasks/pack";
 import { loadWorkData } from "../../tasks/queries";
 import { listProjectFiles } from "../files-actions";
-import { listProjectDecisions, listProjectDocs } from "../docs-actions";
+import { listProjectDocs } from "../docs-actions";
+import { decisionsStamp } from "../decisions";
 
 // shared: core/ui/time.ts lastActiveLabel
 
+function NoProject() {
+  return (
+    <GlassPanel className="flex flex-col items-center gap-3 px-8 py-20 text-center">
+      <p className="font-mono text-[11px] uppercase tracking-[0.35em] text-flare">
+        signal lost
+      </p>
+      <h2 className="font-display text-3xl font-semibold text-ink">
+        No project answers at this id
+      </h2>
+      <Link
+        href="/m/projects"
+        className="mt-2 rounded-lg border border-plasma/30 px-4 py-2 font-mono text-xs uppercase tracking-widest text-plasma transition hover:bg-plasma/10"
+      >
+        back to projects
+      </Link>
+    </GlassPanel>
+  );
+}
+
 export async function ProjectDetailPage({ params }: ModuleRouteProps) {
   const [id] = params;
-  const project = await getProjectCockpitById(id);
-
-  if (!project) {
-    return (
-      <GlassPanel className="flex flex-col items-center gap-3 px-8 py-20 text-center">
-        <p className="font-mono text-[11px] uppercase tracking-[0.35em] text-flare">
-          signal lost
-        </p>
-        <h2 className="font-display text-3xl font-semibold text-ink">
-          No project answers at this id
-        </h2>
-        <Link
-          href="/m/projects"
-          className="mt-2 rounded-lg border border-plasma/30 px-4 py-2 font-mono text-xs uppercase tracking-widest text-plasma transition hover:bg-plasma/10"
-        >
-          back to projects
-        </Link>
-      </GlassPanel>
-    );
-  }
+  if (!isUuid(id)) return <NoProject />;
 
   const { listNotesForProject } = await import("@/modules/notes/actions");
   const { listAttentionForProject } = await import("@/modules/today/queries");
-  const [work, projectNotes, attention, projectFiles, categories, docs, decisions] = await Promise.all([
+  const [project, work, projectNotes, attention, projectFiles, categories, docs, decisions] = await Promise.all([
+    getProjectCockpitById(id),
     loadWorkData(id),
     listNotesForProject(id).catch(() => []),
     listAttentionForProject(id).catch(() => []),
     listProjectFiles(id),
     listProjectCategories(),
     listProjectDocs(id),
-    listProjectDecisions(id),
+    decisionsStamp(db, id),
   ]);
+  if (!project) return <NoProject />;
+
   const done = work.items.filter((t) => t.status === "done" || t.status === "cancelled").length;
   const openAttention = attention.filter((a) => a.status === "open");
 
@@ -78,11 +85,12 @@ export async function ProjectDetailPage({ params }: ModuleRouteProps) {
 
   return (
     <div className="flex flex-col gap-6">
+      <PrefetchDecisions projectId={project.id} stamp={decisions.stamp} />
       <WorkView
-        data={work}
+        data={packWork(work)}
         projectId={project.id}
         docs={{ count: docs.length, node: <ProjectDocs projectId={project.id} docs={docs} /> }}
-        decisions={{ count: decisions.filter((d) => !d.supersededBy).length, node: <ProjectDecisions decisions={decisions} /> }}
+        decisions={{ count: decisions.count, node: <ProjectDecisionsTab projectId={project.id} stamp={decisions.stamp} /> }}
         head={{
           crumb: (
             <>
@@ -138,7 +146,7 @@ export async function ProjectDetailPage({ params }: ModuleRouteProps) {
         overview={
           <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
             <div className="flex min-w-0 flex-col gap-5">
-              <MilestoneStrip bundle={work.milestones} items={work.items} />
+              <ProjectMilestoneStrip />
               <ProjectPlan
                 id={project.id}
                 goal={project.goal}

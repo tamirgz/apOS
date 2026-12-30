@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useWorkRefresh } from "./work-live";
 import { ArrowLeft, ArrowRight, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { done, errorText } from "@/core/ui/feedback";
@@ -248,7 +248,7 @@ function StatusChip({ c }: { c: CycleSummary }) {
 
 /** Edit / delete / roll-over state shared by the hero and the cards. */
 function useCycleOps(c: CycleSummary, next: CycleSummary | null, onDeleted?: () => void) {
-  const router = useRouter();
+  const refresh = useWorkRefresh();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState(false);
   const [armed, setArmed] = useState(false);
@@ -262,7 +262,7 @@ function useCycleOps(c: CycleSummary, next: CycleSummary | null, onDeleted?: () 
         // `after` is absent, so the action itself would never run.
         const r = await fn();
         after?.(r);
-        router.refresh();
+        refresh();
       } catch (e) {
         setError(errorText(e));
       }
@@ -603,7 +603,7 @@ export function CyclesView({
   onSelect: (cycleId: string) => void;
   onOpenItem?: (id: string) => void;
 }) {
-  const router = useRouter();
+  const refresh = useWorkRefresh();
   const now = useNow();
   const [pending, start] = useTransition();
   const [adding, setAdding] = useState(false);
@@ -661,7 +661,7 @@ export function CyclesView({
               try {
                 await createCycleAction({ ...v, projectId: projectId ?? null });
                 setAdding(false);
-                router.refresh();
+                refresh();
               } catch (e) {
                 setError(errorText(e));
               }

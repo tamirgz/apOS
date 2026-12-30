@@ -4,7 +4,7 @@
  *
  * Worker-safe: db passed in.
  */
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/core/db/client";
 import { cyclePlan, loadStays, type CyclePlan } from "./cycle-history";
 import { cycleMembership, cycles, isClosed, taskActivity, tasks, type Cycle, type TaskStatus } from "./schema";
@@ -154,14 +154,23 @@ export function burndown(
   return out;
 }
 
-export async function listCycles(db: Db, opts: { projectId?: string } = {}): Promise<CycleSummary[]> {
+export async function listCycles(
+  db: Db,
+  /** `shared`: with a project, its cross-project cycles too (a project page shows both). */
+  opts: { projectId?: string; shared?: boolean } = {},
+): Promise<CycleSummary[]> {
+  const mine = !opts.projectId
+    ? undefined
+    : opts.shared
+      ? or(isNull(cycles.projectId), eq(cycles.projectId, opts.projectId))
+      : eq(cycles.projectId, opts.projectId);
   // One round trip: every planned item's few columns come with the cycles
   // rather than after them (the DB is remote — each trip is ~60 ms).
-  const [rows, members, allCycles] = await Promise.all([
+  const [rows, members, allCycles, { stays, items: stayItems }] = await Promise.all([
     db
       .select()
       .from(cycles)
-      .where(opts.projectId ? eq(cycles.projectId, opts.projectId) : undefined)
+      .where(mine)
       .orderBy(desc(cycles.startsAt)),
     db
       .select({
@@ -174,12 +183,11 @@ export async function listCycles(db: Db, opts: { projectId?: string } = {}): Pro
         dueAt: tasks.dueAt,
       })
       .from(tasks)
-      .where(isNotNull(tasks.cycleId)),
+      .where(mine ? inArray(tasks.cycleId, db.select({ id: cycles.id }).from(cycles).where(mine)) : isNotNull(tasks.cycleId)),
     // Every cycle, for the names and dates of where carried items went.
     db.select({ id: cycles.id, name: cycles.name, startsAt: cycles.startsAt }).from(cycles),
+    loadStays(db, db.select({ id: cycles.id }).from(cycles).where(and(eq(cycles.historyComplete, true), mine))),
   ]);
-  if (!rows.length) return [];
-  const { stays, items: stayItems } = await loadStays(db, rows.filter((c) => c.historyComplete).map((c) => c.id));
   const cycleById = new Map(allCycles.map((c) => [c.id, c]));
   const now = Date.now();
   return rows.map((c) => {

@@ -1,13 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { act } from "@/core/ui/feedback";
 import { useNow } from "@/core/ui/useNow";
 import { WEEKDAY_LABELS, daysIntoWeek } from "@/core/work-week";
-import { updateTask } from "../actions";
 import type { WorkItem } from "../core";
 import { STATUS_META, displayTitle, plainTitle } from "../states";
 
@@ -31,22 +29,21 @@ type Placed = { t: WorkItem; flight: boolean };
  * Drag a chip (from any of its days) to another day to reschedule it — the
  * item shifts by that many days, so a start → due span keeps its length.
  */
-export function CalendarView({ items, onOpen }: { items: WorkItem[]; onOpen: (id: string) => void }) {
-  const router = useRouter();
+export function CalendarView({
+  items,
+  onOpen,
+  onSchedule,
+}: {
+  items: WorkItem[];
+  onOpen: (id: string) => void;
+  /** Saves new dates; the item moves at once and goes back if this rejects. */
+  onSchedule: (id: string, dates: { startAt?: Date; dueAt?: Date }) => Promise<void>;
+}) {
   const now = useNow();
   const today = dayStart(now);
   const [offset, setOffset] = useState(0);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  const [, startSave] = useTransition();
-
-  // Optimistic shift (ms) per item after a drop, cleared when the server sends fresh data.
-  const [moved, setMoved] = useState<Record<string, number>>({});
-  const [seed, setSeed] = useState(items);
-  if (seed !== items) {
-    setSeed(items);
-    setMoved({});
-  }
 
   const base = new Date(now);
   const month = new Date(base.getFullYear(), base.getMonth() + offset, 1);
@@ -57,7 +54,6 @@ export function CalendarView({ items, onOpen }: { items: WorkItem[]; onOpen: (id
   const cells = Array.from({ length: 42 }, (_, i) => dayStart(gridStart + i * DAY + 12 * 3_600_000));
 
   const gridEnd = cells[cells.length - 1];
-  const shift = (d: number, id: string) => dayStart(noon(d + (moved[id] ?? 0)));
   const byDay = new Map<number, Placed[]>();
   const put = (d: number, p: Placed) => byDay.set(d, [...(byDay.get(d) ?? []), p]);
   let undated = 0;
@@ -67,11 +63,11 @@ export function CalendarView({ items, onOpen }: { items: WorkItem[]; onOpen: (id
       if (!closed(t.status)) undated++;
       continue;
     }
-    const d = shift(base, t.id);
+    const d = base;
     put(d, { t, flight: false });
     if (closed(t.status) || !t.startAt) continue;
     // In progress: start → the day before due, or start → today when open-ended.
-    const start = shift(dayStart(t.startAt), t.id);
+    const start = dayStart(t.startAt);
     const end = t.dueAt ? d - 1 : Math.max(today, start);
     for (let c = Math.max(start, gridStart); c <= Math.min(end, gridEnd); c = dayStart(c + DAY + 12 * 3_600_000)) {
       if (c !== d) put(c, { t, flight: true });
@@ -90,17 +86,11 @@ export function CalendarView({ items, onOpen }: { items: WorkItem[]; onOpen: (id
   const reschedule = (id: string, from: number, to: number) => {
     const t = items.find((x) => x.id === id);
     if (!t || from === to || dayOf(t) == null) return;
-    const prev = moved[id] ?? 0;
-    const delta = prev + (to - from);
-    setMoved((p) => ({ ...p, [id]: delta }));
+    const delta = to - from;
     const patch: { dueAt?: Date; startAt?: Date } = {};
     if (t.dueAt) patch.dueAt = noon(dayStart(t.dueAt) + delta);
     if (t.startAt) patch.startAt = noon(dayStart(t.startAt) + delta);
-    startSave(async () => {
-      const r = await act(() => updateTask(id, patch), { failed: "Couldn't reschedule the item" });
-      if (!r.ok) setMoved((p) => ({ ...p, [id]: prev }));
-      router.refresh();
-    });
+    void act(() => onSchedule(id, patch), { failed: "Couldn't reschedule the item" });
   };
 
   return (

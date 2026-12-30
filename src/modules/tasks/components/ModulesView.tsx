@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useWorkRefresh } from "./work-live";
 import { ArrowLeft, ArrowRight, Bot, Diamond, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { act, done, errorText } from "@/core/ui/feedback";
@@ -156,7 +156,7 @@ export function ModulesView({
   projectId?: string;
   onOpen: (id: string) => void;
 }) {
-  const router = useRouter();
+  const refresh = useWorkRefresh();
   const now = useNow();
   const [pending, start] = useTransition();
   const [filter, setFilter] = useState<Filter>("build");
@@ -213,7 +213,7 @@ export function ModulesView({
               const row = r.value;
               setName("");
               setAdding(false);
-              router.refresh();
+              refresh();
               if (row) onOpen(row.id);
             });
           }}
@@ -364,7 +364,7 @@ export function ModuleHeader({
   onBack: () => void;
   onDeleted: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useWorkRefresh();
   const now = useNow();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -394,7 +394,7 @@ export function ModuleHeader({
         // `after` is absent, so the action itself would never run.
         const r = await fn();
         after?.(r);
-        router.refresh();
+        refresh();
       } catch (e) {
         setError(errorText(e));
       }

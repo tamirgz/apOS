@@ -8,7 +8,7 @@
  *
  * Worker-safe: db passed in.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import type { Db } from "@/core/db/client";
 import { cycleMembership, cycles, taskActivity, tasks, type Cycle, type TaskStatus } from "./schema";
 
@@ -87,8 +87,9 @@ export function cyclePlan(
 }
 
 /** Every stay in the given cycles, with the current status of each item in them. */
-export async function loadStays(db: Db, cycleIds: string[]) {
-  if (!cycleIds.length) return { stays: [] as Stay[], items: new Map<string, Item>() };
+/** `cycleIds` may be a subquery, so the stays can load beside the cycles. */
+export async function loadStays(db: Db, cycleIds: string[] | SQLWrapper) {
+  if (Array.isArray(cycleIds) && !cycleIds.length) return { stays: [] as Stay[], items: new Map<string, Item>() };
   const rows = await db
     .select({
       taskId: cycleMembership.taskId,
@@ -102,7 +103,7 @@ export async function loadStays(db: Db, cycleIds: string[]) {
     })
     .from(cycleMembership)
     .innerJoin(tasks, eq(tasks.id, cycleMembership.taskId))
-    .where(inArray(cycleMembership.cycleId, cycleIds));
+    .where(inArray(cycleMembership.cycleId, cycleIds as string[]));
   const items = new Map<string, Item>();
   for (const r of rows) items.set(r.taskId, { status: r.status, completedAt: r.completedAt });
   return { stays: rows.map((r): Stay => ({ taskId: r.taskId, cycleId: r.cycleId, joinedAt: r.joinedAt, leftAt: r.leftAt, leftTo: r.leftTo, leftReason: r.leftReason })), items };

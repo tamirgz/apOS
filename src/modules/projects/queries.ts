@@ -2,6 +2,7 @@
 // Cross-module reads (tasks / notes / attention) are allowed here: everything
 // links to a project via the text entity ref "projects:<uuid>", not a FK.
 import { asc, desc, eq, sql } from "drizzle-orm";
+import { isUuid } from "@/core/ai/refs";
 import { db as defaultDb, type Db } from "@/core/db/client";
 import { notes } from "../notes/schema";
 import { attentionItems } from "../today/schema";
@@ -53,6 +54,8 @@ export interface ProjectCockpit extends Project {
  */
 export async function getProjectCockpit(
   db: Db = defaultDb,
+  /** Just this project — the detail page needs one row, not every rollup. */
+  only?: string,
 ): Promise<ProjectCockpit[]> {
   const ref = sql`'projects:' || ${projects.id}`;
   const rows = await db
@@ -81,6 +84,7 @@ export async function getProjectCockpit(
       )`,
     })
     .from(projects)
+    .where(only ? eq(projects.id, only) : undefined)
     .orderBy(statusRank, desc(projects.updatedAt));
 
   return rows.map(({ project, total, done, overdue, noteCount, openAttention, lastActivityAt, nextTaskTitle }) => {
@@ -166,8 +170,8 @@ export async function getProjectCockpitById(
   id: string,
   db: Db = defaultDb,
 ): Promise<ProjectCockpit | null> {
-  const all = await getProjectCockpit(db);
-  return all.find((p) => p.id === id) ?? null;
+  if (!isUuid(id)) return null; // a mistyped address is "no such project", not a DB error
+  return (await getProjectCockpit(db, id))[0] ?? null;
 }
 
 export async function getProjectTasks(projectId: string, db: Db = defaultDb) {

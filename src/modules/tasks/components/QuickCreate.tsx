@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useWorkRefresh } from "./work-live";
 import { AnimatePresence, motion } from "motion/react";
 import { act } from "@/core/ui/feedback";
 import { shortDate } from "@/core/ui/time";
 import { createTask } from "../actions";
 import { parseQuick } from "../parse";
+import type { WorkItem } from "../core";
 import type { WorkData } from "../queries";
 import { PRIORITY_META, STATUS_META } from "../states";
 import { LabelPill } from "./work-ui";
@@ -26,13 +27,13 @@ export function QuickCreate({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreated: (id: string) => void;
+  onCreated: (item: WorkItem) => void;
   data: WorkData;
   projectId?: string;
   featureId: string | null;
   cycleId?: string | null;
 }) {
-  const router = useRouter();
+  const refresh = useWorkRefresh();
   const [pending, start] = useTransition();
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -62,7 +63,7 @@ export function QuickCreate({
       cycleId: cycleId ?? null,
     };
     start(async () => {
-      const r = await act(() => createTask(input), {
+      const r = await act(() => createTask(input, { quiet: true }), {
         failed: "Couldn't create the item",
         done: (t) => `${t.identifier ?? "Item"} created`,
         href: (t) => `/m/tasks/${t.id}`,
@@ -70,8 +71,8 @@ export function QuickCreate({
       if (!r.ok) return;
       setText("");
       onClose();
-      router.refresh();
-      onCreated(r.value.id);
+      refresh();
+      onCreated(r.value);
     });
   };
 

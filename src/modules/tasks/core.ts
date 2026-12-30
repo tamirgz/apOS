@@ -654,16 +654,19 @@ export async function deleteComment(db: Db, taskId: string, commentId: string, a
 export async function deleteWorkItem(db: Db, id: string, actor: Actor): Promise<boolean> {
   const [row] = await db.delete(tasks).where(eq(tasks.id, id)).returning();
   if (!row) return false;
-  // Children survive as top-level items; history goes with the item.
-  await db.update(tasks).set({ parentId: null, version: sql`${tasks.version} + 1` }).where(eq(tasks.parentId, id));
-  await db.delete(taskActivity).where(eq(taskActivity.taskId, id));
-  // Attachments outlive the item, hidden (their bytes are evidence; never hard-deleted).
-  await db
-    .update(taskAttachments)
-    .set({ deletedAt: new Date(), deletedBy: "system:item-deleted" })
-    .where(and(eq(taskAttachments.taskId, id), isNull(taskAttachments.deletedAt)));
-  await db.delete(taskLinks).where(eq(taskLinks.taskId, id));
-  await signed(db, actor, (tx) => tx.delete(taskRelations).where(or(eq(taskRelations.fromId, id), eq(taskRelations.toId, id))));
+  // Children survive as top-level items; history goes with the item. None of these
+  // reads another's result, so they travel together instead of one round trip each.
+  await Promise.all([
+    db.update(tasks).set({ parentId: null, version: sql`${tasks.version} + 1` }).where(eq(tasks.parentId, id)),
+    db.delete(taskActivity).where(eq(taskActivity.taskId, id)),
+    // Attachments outlive the item, hidden (their bytes are evidence; never hard-deleted).
+    db
+      .update(taskAttachments)
+      .set({ deletedAt: new Date(), deletedBy: "system:item-deleted" })
+      .where(and(eq(taskAttachments.taskId, id), isNull(taskAttachments.deletedAt))),
+    db.delete(taskLinks).where(eq(taskLinks.taskId, id)),
+    signed(db, actor, (tx) => tx.delete(taskRelations).where(or(eq(taskRelations.fromId, id), eq(taskRelations.toId, id)))),
+  ]);
   await syncFeatureStatus(db, row.featureRef);
   return true;
 }
@@ -805,9 +808,11 @@ export async function addLink(
 // ── reads ──────────────────────────────────────────────────────────────────
 
 export async function getWorkItem(db: Db, id: string) {
-  const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
-  if (!row) return null;
-  const [children, activity, relations, links, attachments] = await Promise.all([
+  // One stage: nothing waits for the item's own row (the DB is remote, so each
+  // extra step costs a round trip) — the parent is found by a subquery.
+  const [[row], [parentRow], children, activity, relations, links, attachments] = await Promise.all([
+    db.select().from(tasks).where(eq(tasks.id, id)),
+    db.select().from(tasks).where(eq(tasks.id, sql`(select c.parent_id from tasks c where c.id = ${id})`)),
     db.select().from(tasks).where(eq(tasks.parentId, id)).orderBy(asc(tasks.sortOrder)),
     listActivity(db, id),
     listRelations(db, id),
@@ -818,9 +823,8 @@ export async function getWorkItem(db: Db, id: string) {
       .where(and(eq(taskAttachments.taskId, id), isNull(taskAttachments.deletedAt)))
       .orderBy(desc(taskAttachments.createdAt)),
   ]);
-  const parent = row.parentId
-    ? (await db.select().from(tasks).where(eq(tasks.id, row.parentId)))[0] ?? null
-    : null;
+  if (!row) return null;
+  const parent = parentRow ?? null;
   const [item, ...rest] = await withIdentifiers(db, [row, ...children, ...(parent ? [parent] : [])]);
   return {
     item,

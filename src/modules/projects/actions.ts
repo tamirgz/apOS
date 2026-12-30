@@ -10,6 +10,7 @@ import {
   statusRank,
   type ProjectStatus,
 } from "./schema";
+import { isProjectColor } from "./project-color";
 
 const CATEGORY_ORDER_KEY = "project_category_order";
 
@@ -75,6 +76,13 @@ export async function setProjectCategory(id: string, category: string | null) {
     .update(projects)
     .set({ category: category?.trim() || null, updatedAt: new Date() })
     .where(eq(projects.id, id));
+  revalidateProjects(id);
+}
+
+/** One of PROJECT_COLORS, or null for the default. */
+export async function setProjectColor(id: string, color: string | null) {
+  if (color !== null && !isProjectColor(color)) throw new Error("That isn't one of the project colours.");
+  await db.update(projects).set({ color, updatedAt: new Date() }).where(eq(projects.id, id));
   revalidateProjects(id);
 }
 

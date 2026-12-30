@@ -56,6 +56,8 @@ export const projects = pgTable("projects", {
    * it and the cockpit suggests already-used values. Null = uncategorized.
    */
   category: text("category"),
+  /** The user's own colour for it, "#rrggbb". Null = the default from project-color.ts. */
+  color: text("color"),
   /** "project" (default) vs "area" of development — see PROJECT_KINDS. */
   kind: text("kind", { enum: PROJECT_KINDS }).notNull().default("project"),
   status: text("status", { enum: PROJECT_STATUSES })

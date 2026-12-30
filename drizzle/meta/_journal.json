@@ -610,6 +610,13 @@
       "when": 1798627300000,
       "tag": "0086_work_notify_project",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1798665693156,
+      "tag": "0087_project_color",
+      "breakpoints": true
     }
   ]
 }

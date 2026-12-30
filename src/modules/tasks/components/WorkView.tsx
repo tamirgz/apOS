@@ -35,7 +35,9 @@ import type { WorkItem } from "../core";
 import { displayTitle } from "../states";
 import { Board, type Density, type Flags } from "./Board";
 import { CalendarView } from "./CalendarView";
-import { CycleHeader, CyclesView, nextCycleFor } from "./CyclePanel";
+import { CycleHeader, nextCycleFor } from "./CyclePanel";
+import { CyclesView } from "./CyclesView";
+import type { CycleSummary } from "../cycles";
 import { CycleLine } from "./CycleLine";
 import { ListView, type GroupBy } from "./ListView";
 import { ItemMilestones } from "./MilestoneEdit";
@@ -347,6 +349,24 @@ function WorkSurface({
     if (to === "done") said("Done", { body: displayTitle(item) });
   };
 
+  /** Items into another cycle: shown at once, each one put back if its save fails. */
+  const onMoveTo = (ids: string[], cycle: CycleSummary) => {
+    const moving = ids.map((id) => ({ id, was: edit(id, { cycleId: cycle.id }) }));
+    startMove(async () => {
+      const saved = await Promise.all(
+        moving.map(async ({ id, was }) => {
+          const r = await act(() => updateTask(id, { cycleId: cycle.id }, { quiet: true }), { failed: "Couldn't move the item" });
+          if (r.ok && r.value) was.saved(r.value);
+          else was.failed();
+          return r.ok;
+        }),
+      );
+      const n = saved.filter(Boolean).length;
+      if (n) said(`Moved ${n} to ${cycle.name}`);
+      refresh();
+    });
+  };
+
   /** New dates from the calendar or the timeline: shown at once, put back if the save fails. */
   const onSchedule = async (id: string, dates: { startAt?: Date; dueAt?: Date }) => {
     const moving = edit(id, dates);
@@ -558,6 +578,7 @@ function WorkSurface({
             projects={data.projects}
             onSelect={(id) => go({ cycle: id })}
             onOpenItem={setOpenId}
+            onMoveTo={onMoveTo}
           />
           </Beside>
         )}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/core/ui/cn";
-import { shortDate } from "@/core/ui/time";
+import { nearDate } from "@/core/ui/time";
 import { addDays, daysBetween, isActive, isLate, weekStart } from "@/modules/tasks/components/pj-kit";
 import type { HomeItem } from "../home";
 import { projectColor, projectInk } from "../project-color";
@@ -136,7 +136,7 @@ export function ProjectsTimeline({ live, range, now }: { live: HomeProject[]; ra
               .filter((d, i) => i % Math.max(labelEvery, Math.ceil(labelRoom / 7)) === 0 && !(showsToday && Math.abs(d + 2.5 - today) < Math.max(days / 11, labelRoom)))
               .map((d) => (
                 <span key={d} style={{ left: `${pct(d + 2.5)}%` }}>
-                  {shortDate(addDays(from, d))}
+                  {nearDate(addDays(from, d))}
                 </span>
               ))}
             {showsToday && (
@@ -202,7 +202,7 @@ function Row({ x, placed, days, width, now }: { x: HomeProject; placed: Placed[]
               key={t.id}
               href={`/m/tasks/${t.id}`}
               className={cn("it", late && "late")}
-              title={`${t.title} · ${shortDate(at.a)} to ${shortDate(at.b)}`}
+              title={`${t.title} · ${nearDate(at.a)} to ${nearDate(at.b)}`}
               style={{
                 top: 34 + row * ROW,
                 left: `${(left / width) * 100}%`,

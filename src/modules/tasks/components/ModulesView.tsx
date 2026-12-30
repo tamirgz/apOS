@@ -6,7 +6,7 @@ import { useWorkRefresh } from "./work-live";
 import { ArrowLeft, Bot, Diamond, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { act, done, errorText } from "@/core/ui/feedback";
-import { shortDate } from "@/core/ui/time";
+import { nearDate } from "@/core/ui/time";
 import { Markdown } from "@/core/ui/Markdown";
 import { useNow } from "@/core/ui/useNow";
 import { createFeature, deleteFeature, updateFeature } from "@/modules/projects/features-actions";
@@ -83,15 +83,16 @@ function moduleSpan(list: WorkFeature[], now: number) {
   const starts = list.flatMap((f) => (f.startAt ? [+new Date(f.startAt)] : f.targetAt ? [+new Date(f.targetAt) - 7 * DAY] : []));
   const ends = list.flatMap((f) => (f.targetAt ? [+new Date(f.targetAt)] : []));
   const from = weekStart(Math.max(now - 84 * DAY, Math.min(now - 14 * DAY, ...starts)));
-  const to = Math.min(now + 98 * DAY, Math.max(now + 28 * DAY, ...ends));
-  return spanOf(from, Math.ceil(daysBetween(from, new Date(to)) / 28) * 28, now);
+  // About five weeks ahead: a module that ends later runs to the edge, and its date is beside it.
+  const to = Math.min(now + 35 * DAY, Math.max(now + 28 * DAY, ...ends));
+  return spanOf(from, Math.ceil(daysBetween(from, new Date(to)) / 7) * 7, now);
 }
 
 /** One module on one line: open items, its dates against today, and the button for its next step. */
 function ModuleRow({ f, s, span, now, onOpen, onDate }: { f: WorkFeature; s?: ModuleStats; span: Span; now: number; onOpen: () => void; onDate: (at: Date) => void }) {
   const [dating, setDating] = useState(false);
   const late = isLate(f, now);
-  const day = (d: Date | null) => (d ? shortDate(d) : "");
+  const day = (d: Date | null) => (d ? nearDate(d) : "");
   const ask = !isOver(f) && (late || !f.targetAt);
   return (
     <div className="pj-mod pj-hover">
@@ -216,7 +217,7 @@ export function ModulesView({
     start(async () => {
       const saved = await Promise.all(list.map(({ f, at }) => act(() => updateFeature(f.id, f.projectId, { targetAt: at }), { failed: `Couldn't move ${f.name}` })));
       const n = saved.filter((r) => r.ok).length;
-      if (n) done(list.length === 1 ? `${list[0].f.name} moved to ${shortDate(list[0].at)}` : `Moved ${plural(n, "date")}`);
+      if (n) done(list.length === 1 ? `${list[0].f.name} moved to ${nearDate(list[0].at)}` : `Moved ${plural(n, "date")}`);
       if (n < list.length) setDated((d) => Object.fromEntries(Object.entries(d).filter(([id]) => !list.some(({ f }, i) => f.id === id && !saved[i].ok))));
       refresh();
     });
@@ -324,7 +325,7 @@ export function ModulesView({
             <span className="relative h-[18px]">
               {Array.from({ length: span.days / 28 }, (_, i) => (
                 <span key={i} className="absolute whitespace-nowrap" style={{ left: `${((i * 28) / span.days) * 100}%` }}>
-                  {shortDate(addDays(span.from, i * 28))}
+                  {nearDate(addDays(span.from, i * 28))}
                 </span>
               ))}
             </span>
@@ -670,8 +671,8 @@ export function ModuleHeader({
             </div>
             <BurnUp items={mine} from={from} to={to} />
             <div className="mt-1.5 flex justify-between font-mono text-[11px] tabular-nums text-ink-faint">
-              <span>{shortDate(new Date(from))}</span>
-              <span>{to >= now - DAY ? "today" : shortDate(new Date(to))}</span>
+              <span>{nearDate(new Date(from))}</span>
+              <span>{to >= now - DAY ? "today" : nearDate(new Date(to))}</span>
             </div>
           </div>
         </div>

@@ -273,7 +273,7 @@ export function ProjectVitals({
       <section className="pj-sec">
         <h4 title={healthSource === "agent" ? "Set by the Project-pulse agent" : "Read from the project's activity"}>Health</h4>
         <p>
-          <b style={{ color: status === "active" ? meta.accent : undefined }}>{cap(status === "active" ? meta.label : status)}.</b> {healthReason}
+          <b style={{ color: status === "active" ? meta.accent : undefined }}>{cap(status === "active" ? meta.label : status)}.</b> {healthReason !== status && healthReason}
         </p>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <span className="text-[12px] text-ink-faint">{lastActive}</span>

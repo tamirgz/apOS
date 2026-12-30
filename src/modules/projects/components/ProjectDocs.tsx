@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { ChevronRight, Search, ShieldAlert, ShieldCheck } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { Markdown } from "@/core/ui/Markdown";
-import { shortDate, timeAgo } from "@/core/ui/time";
+import { nearDate, timeAgo } from "@/core/ui/time";
 import { useNow } from "@/core/ui/useNow";
 import { weekStart } from "@/modules/tasks/components/pj-kit";
 import { diffProjectDoc, projectDocHistory, readProjectDoc } from "../docs-actions";
@@ -137,7 +137,7 @@ export function ProjectDocs({ projectId, docs }: { projectId: string; docs: Proj
                 g.docs.map((d) => (
                   <button key={d.key} type="button" className="pj-doc" onClick={() => open(d.key)} aria-current={d.key === key} title={`${d.name} · ${d.key} · v${d.version}`}>
                     <span dir="auto">{d.name}</span>
-                    <span className="tabular-nums">{shortDate(d.updatedAt)}</span>
+                    <span className="tabular-nums">{nearDate(d.updatedAt)}</span>
                   </button>
                 ))}
             </div>

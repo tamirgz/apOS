@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Plus } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { errorText } from "@/core/ui/feedback";
-import { shortDate } from "@/core/ui/time";
+import { nearDate } from "@/core/ui/time";
 import { useNow } from "@/core/ui/useNow";
 import { daysIntoWeek } from "@/core/work-week";
 import { createCycleAction } from "../actions";
@@ -36,7 +36,7 @@ function OpenAgainstPlan({ c }: { c: CycleSummary }) {
   const y = (n: number) => 63 - (n / top) * 55;
   const at = Math.min(days, pts.length - 0.5);
   const step = pts.flatMap((p, i) => (i < days ? [`${x(i)},${y(p.remaining)}`, `${x(i === pts.length - 1 ? at : i + 1)},${y(p.remaining)}`] : [])).join(" ");
-  const labels = days <= 7 ? Array.from({ length: days }, (_, d) => ({ d: d + 0.5, text: addDays(start, d).toLocaleDateString("en-US", { weekday: "short" }) })) : [0, days / 2, days].map((d) => ({ d, text: shortDate(addDays(start, Math.floor(d))) }));
+  const labels = days <= 7 ? Array.from({ length: days }, (_, d) => ({ d: d + 0.5, text: addDays(start, d).toLocaleDateString("en-US", { weekday: "short" }) })) : [0, days / 2, days].map((d) => ({ d, text: nearDate(addDays(start, Math.floor(d))) }));
   const now = Math.min(pts.length, days) - 1;
   return (
     <svg viewBox="0 0 330 82" className="w-full max-w-[400px]" role="img" aria-label={`${last} items open; ${first} at the start`}>
@@ -47,9 +47,11 @@ function OpenAgainstPlan({ c }: { c: CycleSummary }) {
       <text x={x(at) + 9} y={y(last) + 4} fontSize="11" fill="currentColor">
         {last} open
       </text>
-      <text x="2" y={y(first) + 4} fontSize="10.5" fill="currentColor" opacity=".65">
-        {first}
-      </text>
+      {first > 0 && (
+        <text x="2" y={y(first) + 4} fontSize="10.5" fill="currentColor" opacity=".65">
+          {first}
+        </text>
+      )}
       <text x="8" y="66" fontSize="10.5" fill="currentColor" opacity=".65">
         0
       </text>
@@ -76,7 +78,7 @@ function Weeks({ list, open, usual, onSelect }: { list: CycleSummary[]; open: Ma
           <button key={c.id} type="button" className={cn(c.status === "current" && "on")} onClick={() => onSelect(c.id)} title={`${c.name}: ${n} open`}>
             <b>{n}</b>
             <i style={{ height: Math.max(3, (n / max) * H), background: `linear-gradient(to top, color-mix(in srgb, var(--color-ink) 30%, var(--color-panel)) ${calm}%, var(--color-flare) 0)` }} />
-            <span>{c.status === "current" && isWeek(c) ? "This week" : shortDate(c.startsAt)}</span>
+            <span>{c.status === "current" && isWeek(c) ? "This week" : nearDate(c.startsAt)}</span>
           </button>
         );
       })}
@@ -361,7 +363,7 @@ export function CyclesView({
               <button type="button" onClick={() => onSelect(upcoming[0].id)} className="text-ink underline decoration-dotted underline-offset-2">
                 {upcoming[0].name}
               </button>{" "}
-              starts {shortDate(upcoming[0].startsAt)}.
+              starts {nearDate(upcoming[0].startsAt)}.
             </>
           ) : (
             "Plan the next one to get a burndown and a pace read."

@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, Search } from "lucide-react";
 import { cn } from "@/core/ui/cn";
-import { shortDate } from "@/core/ui/time";
+import { nearDate } from "@/core/ui/time";
 import { useNow } from "@/core/ui/useNow";
 import { dayStart } from "@/modules/tasks/components/pj-kit";
 import { useWorkSurface } from "@/modules/tasks/components/work-live";
@@ -19,7 +19,7 @@ const PAGE = 60;
 
 function dayName(d: Date, now: number) {
   const ago = Math.round((+dayStart(now) - +dayStart(d)) / 86_400_000);
-  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : shortDate(d);
+  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : nearDate(d);
 }
 
 /**
@@ -81,7 +81,7 @@ export function ProjectDecisions({ decisions }: { decisions: DecisionView[] }) {
   return (
     <section aria-label="Decisions" className="flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center gap-2.5">
-        <label className="wk-filter flex w-full !max-w-none !cursor-text items-center gap-2 !border-solid !px-3.5 !py-2 sm:w-[380px]">
+        <label className="wk-filter flex w-full !max-w-none !cursor-text items-center gap-2 !border-solid !px-3.5 !py-2 sm:w-[260px]">
           <Search className="size-3.5 shrink-0 text-ink-faint" aria-hidden />
           <input
             type="search"
@@ -93,7 +93,7 @@ export function ProjectDecisions({ decisions }: { decisions: DecisionView[] }) {
           />
         </label>
         {modules.length > 0 && (
-          <select value={moduleId} onChange={(e) => setModuleId(e.target.value)} aria-label="Module" className={cn("wk-filter !border-solid", moduleId && "set")}>
+          <select value={moduleId} onChange={(e) => setModuleId(e.target.value)} aria-label="Module" className={cn("wk-filter !border-solid", moduleId ? "set" : "w-[76px]")}>
             <option value="">Module</option>
             {modules.map((f) => (
               <option key={f.id} value={f.id}>
@@ -103,7 +103,7 @@ export function ProjectDecisions({ decisions }: { decisions: DecisionView[] }) {
           </select>
         )}
         {months.length > 1 && (
-          <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month" className={cn("wk-filter !border-solid", month && "set")}>
+          <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month" className={cn("wk-filter !border-solid", month ? "set" : "w-[70px]")}>
             <option value="">Month</option>
             {months.map((m) => (
               <option key={m}>{m}</option>
@@ -147,7 +147,7 @@ export function ProjectDecisions({ decisions }: { decisions: DecisionView[] }) {
                         </p>
                       )}
                       <p className="flex flex-wrap items-center gap-1.5 !text-[12.5px] !text-ink-faint">
-                        {d.ref} · {shortDate(d.decidedAt)} {time(d.decidedAt)} · {who(d.recordedBy)}
+                        {d.ref} · {nearDate(d.decidedAt)} {time(d.decidedAt)} · {who(d.recordedBy)}
                         {d.supersededBy && <span className="text-solar"> · replaced by {d.supersededBy}</span>}
                         {d.items.map((ref) => {
                           const t = itemOf.get(ref);

@@ -40,6 +40,14 @@ export function lastActiveLabel(d: Date | string | null | undefined): string {
   return `active ${dayAgo(d)}`;
 }
 
+/** shortDate for dates around now: the year shows only where the month alone would be unclear (over six months away). */
+export function nearDate(d: Date | string): string {
+  const date = new Date(d);
+  return Math.abs(date.getTime() - Date.now()) < 180 * 86_400_000
+    ? date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    : shortDate(date);
+}
+
 /** Locale-default short date ("Aug 30"; "Jun 25, 2027" outside this year). One convention instead of four. */
 export function shortDate(d: Date | string): string {
   const date = new Date(d);

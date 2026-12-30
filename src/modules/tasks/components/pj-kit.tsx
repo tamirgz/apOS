@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/core/ui/cn";
-import { shortDate } from "@/core/ui/time";
+import { nearDate } from "@/core/ui/time";
 import { isClosed } from "../constants";
 import type { WorkItem } from "../core";
 import type { TaskStatus } from "../schema";
@@ -46,7 +46,7 @@ export function DueWord({ at, now }: { at: Date | null; now: number }) {
   if (!at) return <span className="opacity-70">no date</span>;
   const k = daysBetween(now, at);
   if (k < 0) return <span className="pj-late">{-k}d late</span>;
-  return <span>{k === 0 ? "today" : k === 1 ? "tomorrow" : shortDate(at)}</span>;
+  return <span>{k === 0 ? "today" : k === 1 ? "tomorrow" : nearDate(at)}</span>;
 }
 
 /** The one next step of an item, as a button label and the state it leads to. */
@@ -149,7 +149,7 @@ export function SpanGrid({ span }: { span: Span }) {
   );
 }
 
-/** Dates over the rows; the ones that would run into "Today" are left out. */
+/** Dates over the rows; the ones that would run into "Today" are left out, and `alt` ones on a phone. */
 export function SpanAxis({ span, every = 14 }: { span: Span; every?: number }) {
   return (
     <div className="pj-axis">
@@ -158,8 +158,8 @@ export function SpanAxis({ span, every = 14 }: { span: Span; every?: number }) {
         return (
           Math.abs(left - span.today) > 9 &&
           left < 94 && (
-            <span key={i} style={{ left: `${left}%` }}>
-              {shortDate(addDays(span.from, i * every))}
+            <span key={i} className={i % 2 || Math.abs(left - span.today) < 22 ? "alt" : undefined} style={{ left: `${left}%` }}>
+              {nearDate(addDays(span.from, i * every))}
             </span>
           )
         );
@@ -176,7 +176,7 @@ export function SpanBar({ span, startAt, endAt, done, total, now, lateLabel }: {
   if (!endAt) return <em>No dates yet</em>;
   const clamp = (v: number) => Math.min(100, Math.max(0, v));
   const start = startAt ?? addDays(endAt, -7);
-  const a = clamp(span.pct(start));
+  const a = Math.min(98.5, clamp(span.pct(start)));
   const b = clamp(span.pct(addDays(endAt, 1)));
   const late = total > done || total === 0 ? daysLate(endAt, now) : 0;
   return (
@@ -184,7 +184,7 @@ export function SpanBar({ span, startAt, endAt, done, total, now, lateLabel }: {
       <div
         className="pj-span"
         style={{ left: `${a}%`, width: `${Math.max(1.5, b - a)}%` }}
-        title={`${startAt ? `${shortDate(startAt)} to ` : "Until "}${shortDate(endAt)} · ${done} of ${total} done`}
+        title={`${startAt ? `${nearDate(startAt)} to ` : "Until "}${nearDate(endAt)} · ${done} of ${total} done`}
       >
         {total > 0 && <i style={{ width: `${(done / total) * 100}%` }} />}
       </div>

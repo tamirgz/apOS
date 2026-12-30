@@ -88,12 +88,18 @@ export function ProjectTitle({ id, name, size = "hero" }: { id: string; name: st
       }}
       title="Rename project"
       className={cn(
-        "group/title flex items-center gap-2 rounded-lg text-left transition hover:bg-ink/4",
+        "group/title relative flex items-center gap-2 rounded-lg text-left transition hover:bg-ink/4",
         pending && "opacity-50",
       )}
     >
       {size === "head" ? <span>{name}</span> : <h1 className="font-display text-3xl font-semibold text-ink">{name}</h1>}
-      <Pencil className="size-3.5 shrink-0 text-ink-faint opacity-0 transition group-hover/title:opacity-100" />
+      <Pencil
+        className={cn(
+          "size-3.5 shrink-0 text-ink-faint opacity-0 transition group-hover/title:opacity-100",
+          // In the page header the pills follow the name closely: the pencil sits on its corner.
+          size === "head" && "absolute -right-2.5 -top-1",
+        )}
+      />
     </button>
   );
 }

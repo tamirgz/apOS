@@ -5,7 +5,7 @@ import { Fragment, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, Circle, Diamond, Flag, Lock, MinusCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { Markdown } from "@/core/ui/Markdown";
-import { shortDate } from "@/core/ui/time";
+import { nearDate, shortDate } from "@/core/ui/time";
 import { useNow } from "@/core/ui/useNow";
 import type { WorkItem } from "../core";
 import {
@@ -214,10 +214,10 @@ function MilestoneCard({
 /** What a stage says about its date, in as few words as it takes. */
 function stageDate(m: MilestoneInfo, now: number) {
   if (m.status === "cancelled") return { text: "cancelled", late: false };
-  if (m.status === "done") return { text: m.doneAt ? `reached ${shortDate(m.doneAt)}` : "reached", late: false };
+  if (m.status === "done") return { text: m.doneAt ? `reached ${nearDate(m.doneAt)}` : "reached", late: false };
   if (!m.targetAt) return { text: "no date", late: false };
   const late = daysLate(m.targetAt, now) > 0;
-  return { text: `${late ? "was due" : "due"} ${shortDate(m.targetAt)}`, late };
+  return { text: `${late ? "was due" : "due"} ${nearDate(m.targetAt)}`, late };
 }
 
 /**
@@ -231,7 +231,14 @@ function StagePath({ all, stats, onOpen }: { all: MilestoneInfo[]; stats: Map<st
   const cur = currentStage(all);
   const s = cur && stats.get(cur.id);
   const late = cur?.targetAt && s && s.open > 0 ? daysLate(cur.targetAt, now) : 0;
-  const parts = (s?.capabilities ?? []).filter((c) => c.total > 0).sort((a, b) => Number(a.id === null) - Number(b.id === null));
+  // The most left first; content outside any capability is one line, at the end.
+  const caps = (s?.capabilities ?? []).filter((c) => c.total > 0);
+  const isLoose = (c: { id: string | null; name: string }) => c.id === null || c.name === "Other content";
+  const loose = caps.filter(isLoose);
+  const parts = caps.filter((c) => !isLoose(c)).map((c) => ({ key: c.id ?? "", name: c.name, done: c.done, total: c.total }));
+  parts.sort((a, b) => b.total - b.done - (a.total - a.done));
+  if (loose.length)
+    parts.push({ key: "loose", name: parts.length ? "Other content" : loose[0].name, done: loose.reduce((n, c) => n + c.done, 0), total: loose.reduce((n, c) => n + c.total, 0) });
   const saveDate = (v: string) => {
     setDating(false);
     if (cur && v && v !== (cur.targetAt ? dateInput(cur.targetAt) : "")) write(() => updateMilestoneAction(cur.id, { targetAt: new Date(`${v}T12:00`) }), "Couldn't move the date");
@@ -275,7 +282,7 @@ function StagePath({ all, stats, onOpen }: { all: MilestoneInfo[]; stats: Map<st
                   "At today's pace it takes more than three years."
                 ) : (
                   <>
-                    At today&apos;s pace it finishes about <b>{shortDate(new Date(s.forecastAt))}</b>.
+                    At today&apos;s pace it finishes about <b>{nearDate(new Date(s.forecastAt))}</b>.
                   </>
                 )}
               </p>
@@ -309,8 +316,8 @@ function StagePath({ all, stats, onOpen }: { all: MilestoneInfo[]; stats: Map<st
             {parts.length ? (
               <div>
                 {parts.map((c) => (
-                  <div key={c.id ?? "loose"} className="pj-part">
-                    <span dir="auto">{c.id === null && parts.length > 1 ? "Other content" : c.name}</span>
+                  <div key={c.key} className="pj-part">
+                    <span dir="auto">{c.name}</span>
                     <SplitBar done={c.done} todo={c.total - c.done} />
                     <span className="tabular-nums">{c.total === c.done ? "done" : `${c.total - c.done} left`}</span>
                   </div>

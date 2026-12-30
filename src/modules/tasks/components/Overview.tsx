@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { shortDate } from "@/core/ui/time";
+import { nearDate } from "@/core/ui/time";
 import { useLiveEvents } from "@/core/ui/useLiveEvents";
 import { useNow } from "@/core/ui/useNow";
 import type { WorkItem } from "../core";
@@ -135,7 +135,7 @@ export function Overview({
             <SplitBar done={st.done} todo={st.open} />
             <div className="pj-foot">
               <span>{st.pct}% done</span>
-              {stage.targetAt && <span className={stageLate > 0 ? "pj-late" : undefined}>{`${stageLate > 0 ? "was due" : "due"} ${shortDate(stage.targetAt)}`}</span>}
+              {stage.targetAt && <span className={stageLate > 0 ? "pj-late" : undefined}>{`${stageLate > 0 ? "was due" : "due"} ${nearDate(stage.targetAt)}`}</span>}
             </div>
           </button>
         ) : (

@@ -45,6 +45,7 @@
   font-variant-numeric: tabular-nums;
 }
 .pj-big > span {
+  margin-left: -6px;
   font-family: var(--font-sans);
   font-size: 16px;
   font-weight: 400;
@@ -111,8 +112,8 @@
 }
 .pj-fill .pj-btn {
   border-color: color-mix(in srgb, var(--on) 30%, transparent);
-  background: color-mix(in srgb, var(--on) 12%, transparent);
-  color: var(--on);
+  background: color-mix(in srgb, var(--on) 82%, var(--color-ink));
+  color: var(--color-ink);
 }
 .pj-chips {
   display: flex;
@@ -180,6 +181,13 @@
   font-size: 13.5px;
   color: var(--color-ink-dim);
 }
+@media (hover: hover) {
+  /* Out of the row until it shows, so the dates stand at the edge. */
+  .pj-items > li:not(:hover, :focus-within) > .pj-step:not(.keep) {
+    position: absolute;
+    right: 0;
+  }
+}
 .pj-items > li:first-child {
   border-top: 0;
 }
@@ -199,7 +207,7 @@
   inset: 0;
   border-radius: 9px;
 }
-.pj-hover:hover {
+.pj-hover:not(.wk-card):hover {
   border-radius: 9px;
   background: color-mix(in srgb, var(--color-plasma) 9%, transparent);
 }
@@ -219,6 +227,12 @@
 @media (hover: none) {
   .pj-step {
     opacity: 1;
+  }
+  /* A finger gets a taller target than the button looks. */
+  .pj-step::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
   }
 }
 
@@ -277,6 +291,13 @@
   padding: 0 14px 0 16px;
   font-size: 13px;
   color: var(--color-ink-faint);
+}
+.pj-card .pj-plan {
+  --name: 174px;
+}
+.pj-card .pj-pn {
+  padding-left: 0;
+  color: var(--color-ink);
 }
 .pj-pn > span {
   flex: none;
@@ -773,6 +794,13 @@ dialog.pj-side::backdrop {
 .pj-mod > .pj-btn {
   justify-self: end;
 }
+/* The day field needs more than its column; it grows over the empty end of the bar. */
+.pj-mod > .pj-date {
+  position: relative;
+  z-index: 1;
+  width: 124px;
+  justify-self: end;
+}
 .pj-date {
   min-width: 0;
   padding: 3px 6px;
@@ -794,6 +822,9 @@ dialog.pj-side::backdrop {
   font-size: 14px;
   font-weight: 600;
   color: var(--color-ink);
+}
+.pj-group > b.pj-late {
+  color: var(--color-flare);
 }
 
 /* ── milestones ──────────────────────────────────────────────────────────── */
@@ -963,7 +994,8 @@ dialog.pj-side::backdrop {
   .pj-big {
     font-size: 48px;
   }
-  .pj-plan {
+  .pj-plan,
+  .pj-card .pj-plan {
     --name: 128px;
   }
   .pj-pn {
@@ -973,6 +1005,23 @@ dialog.pj-side::backdrop {
   .pj-over-n,
   .pj-lateness {
     display: none;
+  }
+  .pj-axis > .alt {
+    display: none;
+  }
+  .pj-segs {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .pj-segs > a,
+  .pj-segs > div {
+    padding-right: 4px;
+  }
+  .pj-segs i {
+    margin-right: -4px;
+  }
+  .pj-segs span {
+    font-size: 11.5px;
   }
   .pj-pg {
     padding-right: 10px;
@@ -1030,6 +1079,20 @@ dialog.pj-side::backdrop {
 }
 
 /* Title line and tab row */
+/* The page's title stands in the top bar, in place of the bar's own. */
+main:has(.pj-head) .top-title {
+  display: none;
+}
+@media (min-width: 900px) {
+  main:has(.pj-head) .top-bar {
+    height: 36px;
+  }
+  .pj-head {
+    min-height: 36px;
+    max-width: calc(100% - 350px);
+    margin-top: -52px;
+  }
+}
 .pj-head {
   display: flex;
   flex-wrap: wrap;
@@ -1040,7 +1103,7 @@ dialog.pj-side::backdrop {
   font-size: 13px;
   color: var(--color-ink-faint);
 }
-.pj-head h2 {
+.pj-head h1 {
   margin-left: -4px;
   font-family: var(--font-display);
   font-size: 28px;
@@ -1082,6 +1145,11 @@ dialog.pj-side::backdrop {
   color: var(--color-panel);
 }
 /* The right end of a board card: gives way to the step button. */
+@media (hover: hover) {
+  .wk-card:not(:hover, :focus-within) .pj-step {
+    position: absolute;
+  }
+}
 .pj-cardend {
   font-size: 12px;
   color: var(--color-ink-faint);

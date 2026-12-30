@@ -26,7 +26,7 @@ export interface HomeProject {
   late: number;
 }
 
-function NewProject() {
+function NewProject({ onCreated }: { onCreated: () => void }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,7 +35,9 @@ function NewProject() {
     const name = inputRef.current?.value.trim();
     if (!name) return;
     startTransition(async () => {
-      if ((await act(() => createProject({ name }), { failed: "Couldn't create the project" })).ok) setOpen(false);
+      if (!(await act(() => createProject({ name }), { failed: "Couldn't create the project" })).ok) return;
+      setOpen(false);
+      onCreated();
     });
   };
 
@@ -112,7 +114,7 @@ function FinishedThisWeek({ finished, now }: { finished: Date[]; now: number }) 
   const today = dayStart(now).getDay();
   return (
     <section className="glass pj-card">
-      <div className="pj-row">
+      <div className="flex items-baseline gap-2.5">
         <h3 className="pj-t">Finished this week</h3>
         <b className="font-display text-[20px]">{per.reduce((a, b) => a + b, 0)}</b>
       </div>
@@ -322,7 +324,7 @@ export function ProjectGrid({ projects, categoryOrder, home }: { projects: Proje
   return (
     <div className="flex flex-col gap-3.5">
       <header className="pj-head">
-        <h2 className="!ml-0">Projects</h2>
+        <h1 className="!ml-0">Projects</h1>
         <span className="pj-pill">{projects.filter((p) => p.status === "active" && p.kind !== "area").length} active</span>
         {lateItems > 0 && (
           <button type="button" className="pj-pill late" onClick={() => go("show", "late", "open")} title="Show the projects with late items">
@@ -361,7 +363,8 @@ export function ProjectGrid({ projects, categoryOrder, home }: { projects: Proje
         <Link href="/m/tasks" className="wk-btn">
           All work
         </Link>
-        <NewProject />
+        {/* A new project has no open work yet, so only "All" shows it. */}
+        <NewProject onCreated={() => go("show", "all", "open")} />
       </div>
 
       {projects.length === 0 ? (

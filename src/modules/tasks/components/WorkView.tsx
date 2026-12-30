@@ -2,7 +2,7 @@
 
 import { act, done as said } from "@/core/ui/feedback";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Bookmark,
@@ -128,10 +128,10 @@ function Header({ head, late, onLate, onNeedsYou }: { head: WorkHead; late: numb
   return (
     <header className="pj-head">
       <span className="pj-crumb">{head.crumb} /</span>
-      <h2>{head.title}</h2>
+      <h1>{head.title}</h1>
       {words &&
         (late > 0 ? (
-          <button type="button" onClick={onLate} className="pj-pill late" title="Show the late items">
+          <button type="button" onClick={onLate} className={cn("pj-pill", (!head.status || head.status.bad) && "late")} title="Show the late items">
             {words}
           </button>
         ) : (
@@ -279,6 +279,14 @@ function WorkSurface({
   const scopeFeature = openModule?.id ?? feature;
   const scopeCycle = openCycle?.id ?? cycle;
   const view: ViewId = tab === "timeline" ? "timeline" : tab === "mywork" ? "mywork" : layout;
+
+  // On a narrow window the tab row scrolls: the open tab stays in sight.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = tabsRef.current;
+    const on = nav?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (nav && on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - nav.offsetLeft - 24;
+  }, [tab]);
 
   // "C" opens New item; Esc closes the drawer.
   useEffect(() => {
@@ -486,7 +494,7 @@ function WorkSurface({
         <Header head={header} late={late} onLate={showLate} onNeedsYou={() => openPanel("needs")} />
 
         <div className="pj-tabs">
-        <nav role="tablist" aria-label="Sections">
+        <nav ref={tabsRef} role="tablist" aria-label="Sections">
           {sections.map((t) => (
             <button
               key={t.id}

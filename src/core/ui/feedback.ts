@@ -36,9 +36,11 @@ export interface FeedbackState {
   flash: FeedbackEntry | null;
   /** Errors since the list was last opened. */
   unseen: number;
+  /** Error cards that timed out or were dismissed — on the page and in a dialog alike. */
+  hidden: ReadonlySet<number>;
 }
 
-let state: FeedbackState = { entries: [], flash: null, unseen: 0 };
+let state: FeedbackState = { entries: [], flash: null, unseen: 0, hidden: new Set() };
 let nextId = 1;
 let flashTimer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -70,12 +72,15 @@ export const failed = (title: string, body?: string) => emit({ level: "error", t
 /** The list was opened: its errors count as seen. */
 export const markSeen = () => state.unseen && set({ unseen: 0 });
 
+/** Take an error's card down. It stays in the status slot's list. */
+export const hideError = (id: number) => set({ hidden: new Set(state.hidden).add(id) });
+
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);
 }
 const snapshot = () => state;
-const initial: FeedbackState = { entries: [], flash: null, unseen: 0 };
+const initial: FeedbackState = { entries: [], flash: null, unseen: 0, hidden: new Set() };
 
 export function useFeedback(): FeedbackState {
   return useSyncExternalStore(subscribe, snapshot, () => initial);

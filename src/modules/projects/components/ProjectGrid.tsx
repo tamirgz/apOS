@@ -304,6 +304,15 @@ export function ProjectGrid({ projects, categoryOrder, home }: { projects: Proje
     window.history.pushState(null, "", p.size ? `?${p}` : window.location.pathname);
   };
 
+  /** The cards, on one of their chips: the timeline has no such choice. */
+  const goCards = (which: string) => {
+    const p = new URLSearchParams(sp.toString());
+    p.delete("view");
+    if (which === "open") p.delete("show");
+    else p.set("show", which);
+    window.history.pushState(null, "", p.size ? `?${p}` : window.location.pathname);
+  };
+
   const list = useMemo<HomeProject[]>(() => {
     const of = new Map<string, HomeItem[]>();
     for (const t of home.open) (of.get(t.projectId) ?? of.set(t.projectId, []).get(t.projectId)!).push(t);
@@ -327,7 +336,7 @@ export function ProjectGrid({ projects, categoryOrder, home }: { projects: Proje
         <h1 className="!ml-0">Projects</h1>
         <span className="pj-pill">{projects.filter((p) => p.status === "active" && p.kind !== "area").length} active</span>
         {lateItems > 0 && (
-          <button type="button" className="pj-pill late" onClick={() => go("show", "late", "open")} title="Show the projects with late items">
+          <button type="button" className="pj-pill late" onClick={() => goCards("late")} title="Show the projects with late items">
             {lateItems} late
           </button>
         )}
@@ -364,7 +373,7 @@ export function ProjectGrid({ projects, categoryOrder, home }: { projects: Proje
           All work
         </Link>
         {/* A new project has no open work yet, so only "All" shows it. */}
-        <NewProject onCreated={() => go("show", "all", "open")} />
+        <NewProject onCreated={() => goCards("all")} />
       </div>
 
       {projects.length === 0 ? (

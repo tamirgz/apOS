@@ -434,7 +434,8 @@ function WorkSurface({
     askQuery: "Across all my projects: what is overdue, blocked or waiting on review, and what should I do next?",
   };
   const showLate = () => {
-    setOnly("late");
+    // The count is of every late item, so no other filter may hide some of them.
+    applyView({ only: "late" });
     if (tab !== "items" || openModule || openCycle) go({ tab: "items", module: null, cycle: null, milestone: null });
   };
   const openPanel = (id: PanelId | null) => {
@@ -527,6 +528,7 @@ function WorkSurface({
           <Beside drawer={drawer}>
             <Overview
               data={live}
+              projectId={projectId}
               stats={milestoneStats}
               panels={overview}
               panel={panel}
@@ -604,6 +606,7 @@ function WorkSurface({
         {workSurface && !openModule && !openCycle && (
           <CycleLine
             data={data}
+            projectId={projectId}
             items={items}
             blockedOnly={only === "blocked"}
             onBlocked={() => {
@@ -611,7 +614,7 @@ function WorkSurface({
               if (tab !== "items") go({ tab: "items" });
             }}
             onOpenCycle={(id) => go({ tab: "cycles", cycle: id })}
-            onPlanCycle={() => go({ tab: "cycles" })}
+            onCycles={() => go({ tab: "cycles" })}
           />
         )}
 
@@ -662,6 +665,11 @@ function WorkSurface({
                   {(lateShown > 0 || only === "late") && (
                     <button type="button" className={cn("pj-pill late pj-more", only === "late" && "on")} aria-pressed={only === "late"} onClick={() => setOnly(only === "late" ? "" : "late")}>
                       Late only · {lateShown}
+                    </button>
+                  )}
+                  {only === "blocked" && (
+                    <button type="button" className="pj-pill late pj-more on" aria-pressed onClick={() => setOnly("")} title="Show every item again">
+                      Blocked only · {shown.length}
                     </button>
                   )}
                 </>

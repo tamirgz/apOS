@@ -113,11 +113,15 @@ function ModuleRow({ f, s, span, now, onOpen, onDate }: { f: WorkFeature; s?: Mo
           className="pj-date"
           defaultValue={dateInput(new Date(Math.max(now, f.targetAt ? +new Date(f.targetAt) : 0)))}
           onKeyDown={(e) => {
-            if (e.key === "Escape") setDating(false);
-            if (e.key === "Enter") e.currentTarget.blur();
+            const el = e.currentTarget;
+            if (e.key === "Escape") el.value = el.defaultValue;
+            if (e.key === "Enter") el.dataset.save = "1";
+            if (e.key === "Escape" || e.key === "Enter") el.blur();
           }}
           onBlur={(e) => {
-            const at = noon(e.currentTarget.value);
+            // The field opens on a suggested date: leaving it as it was saves nothing, Enter takes it.
+            const el = e.currentTarget;
+            const at = el.dataset.save || el.value !== el.defaultValue ? noon(el.value) : null;
             setDating(false);
             if (at && (!f.targetAt || dateInput(at) !== dateInput(f.targetAt))) onDate(at);
           }}

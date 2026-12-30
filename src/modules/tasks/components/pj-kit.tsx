@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/core/ui/cn";
+import { ToastStack } from "@/core/ui/Toasts";
 import { nearDate } from "@/core/ui/time";
 import { isClosed } from "../constants";
 import type { WorkItem } from "../core";
@@ -198,6 +199,17 @@ export function SpanBar({ span, startAt, endAt, done, total, now, lateLabel }: {
   );
 }
 
+/**
+ * The cycles running now. In a project: its own, else a shared one. On all work: every one,
+ * since each project runs its own.
+ */
+export function runningCycles<C extends { status: string; projectId: string | null }>(cycles: C[], projectId?: string): C[] {
+  const running = cycles.filter((c) => c.status === "current");
+  if (!projectId) return running;
+  const own = running.find((c) => c.projectId === projectId) ?? running[0];
+  return own ? [own] : [];
+}
+
 // ── side panel ─────────────────────────────────────────────────────────────
 
 /** Long text and forms, one click away: a modal at the right edge. Esc, Close or the backdrop closes it. */
@@ -224,6 +236,8 @@ export function SidePanel({ title, onClose, children }: { title: string; onClose
         </div>
         {children}
       </div>
+      {/* The page's own toasts are under this dialog and can't be clicked through it. */}
+      <ToastStack popover />
     </dialog>
   );
 }

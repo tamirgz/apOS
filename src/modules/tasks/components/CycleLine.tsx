@@ -3,28 +3,33 @@
 import { useNow } from "@/core/ui/useNow";
 import type { WorkItem } from "../core";
 import type { WorkData } from "../queries";
-import { DAY, plural, SplitBar } from "./pj-kit";
+import { DAY, plural, runningCycles, SplitBar } from "./pj-kit";
 import { isClosed } from "./work-ui";
 
 /** The running week in one line above the views: how much is done and what is blocked. The Cycles tab holds the rest. */
 export function CycleLine({
   data,
+  projectId,
   items,
   blockedOnly,
   onBlocked,
   onOpenCycle,
-  onPlanCycle,
+  onCycles,
 }: {
   data: WorkData;
+  projectId?: string;
   items: WorkItem[];
   blockedOnly: boolean;
   onBlocked: () => void;
   onOpenCycle: (id: string) => void;
-  onPlanCycle: () => void;
+  /** To the Cycles tab: to plan one, or to see all that run. */
+  onCycles: () => void;
 }) {
   const now = useNow();
-  const cycle = data.cycles.find((c) => c.status === "current");
-  const inCycle = cycle ? items.filter((t) => t.cycleId === cycle.id && t.status !== "cancelled") : [];
+  const running = runningCycles(data.cycles, projectId);
+  const [cycle] = running;
+  const ids = new Set(running.map((c) => c.id));
+  const inCycle = items.filter((t) => t.cycleId && ids.has(t.cycleId) && t.status !== "cancelled");
   const done = inCycle.filter((t) => t.status === "done").length;
   const doing = inCycle.filter((t) => t.status === "doing" || t.status === "review").length;
   const blockedIds = new Set(data.blocked);
@@ -32,13 +37,14 @@ export function CycleLine({
   const known = new Set(items.map((t) => t.id));
   const waiting = Object.entries(data.delegated).filter(([id, s]) => s === "needs_input" && known.has(id)).length;
   const daysLeft = cycle ? Math.max(0, Math.ceil((+new Date(cycle.endsAt) + DAY - now) / DAY)) : 0;
-  const week = cycle && +new Date(cycle.endsAt) - +new Date(cycle.startsAt) < 8 * DAY;
+  const week = running.every((c) => +new Date(c.endsAt) - +new Date(c.startsAt) < 8 * DAY);
+  const only = running.length === 1;
   return (
     <section className="glass pj-line" aria-label="This cycle">
       {cycle ? (
         <>
-          <button type="button" onClick={() => onOpenCycle(cycle.id)} title={`${cycle.name} · ${plural(daysLeft, "day")} left`}>
-            <b>{week ? "This week" : "This cycle"}</b>
+          <button type="button" onClick={() => (only ? onOpenCycle(cycle.id) : onCycles())} title={only ? `${cycle.name} · ${plural(daysLeft, "day")} left` : running.map((c) => c.name).join(" · ")}>
+            <b>{week ? "This week" : only ? "This cycle" : "Running cycles"}</b>
           </button>
           <span>
             {done} of {inCycle.length} done
@@ -48,7 +54,7 @@ export function CycleLine({
       ) : (
         <>
           <b>No cycle running</b>
-          <button type="button" className="pj-btn" onClick={onPlanCycle}>
+          <button type="button" className="pj-btn" onClick={onCycles}>
             Plan a cycle
           </button>
         </>

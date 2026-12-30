@@ -53,7 +53,8 @@ function place(t: HomeItem): { a: Date; b: Date } | null {
   let cycleEnd = t.cycleEnd && new Date(t.cycleEnd);
   if (cycleEnd?.getDay() === 6) cycleEnd = addDays(cycleEnd, -2);
   const a = t.startAt ?? t.cycleStart ?? t.dueAt;
-  const b = t.dueAt ?? cycleEnd ?? a;
+  // An item that starts after its cycle's last work day is drawn on its own start.
+  const b = t.dueAt ?? (cycleEnd && a && +cycleEnd >= +new Date(a) ? cycleEnd : a);
   if (!a || !b) return null;
   return +new Date(b) < +new Date(a) ? { a: new Date(b), b: new Date(b) } : { a: new Date(a), b: new Date(b) };
 }

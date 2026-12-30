@@ -257,7 +257,14 @@ export function Board({
     setDragId(null);
     setOverCol(null);
     if (!id) return;
-    const col = columns.find((c) => c.status === status)!.col.filter((t) => t.id !== id);
+    const { col: full, cap } = columns.find((c) => c.status === status)!;
+    const col = full.filter((t) => t.id !== id);
+    if (!before && full.length > cap) {
+      // Below the last card on screen, not below the ones behind "N more", where it would vanish.
+      const seen = full.slice(0, cap).filter((t) => t.id !== id).length;
+      if (seen === cap) setLimit((l) => ({ ...l, [status]: cap + 1 }));
+      before = col[seen] ?? null;
+    }
     let order: number;
     if (!before) order = col.length ? col[col.length - 1].sortOrder + 1 : now / 1000;
     else {

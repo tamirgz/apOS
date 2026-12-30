@@ -8,7 +8,7 @@ import type { WorkItem } from "../core";
 import { currentStage, type MilestoneStats } from "../milestone-scope";
 import type { WorkData } from "../queries";
 import type { TaskStatus } from "../schema";
-import { addDays, BigNumber, byPressing, daysLate, isLate, ItemRow, nextStep, plural, SidePanel, SpanAxis, SpanBar, SpanGrid, spanOf, SplitBar, weekStart, workDaysLeft } from "./pj-kit";
+import { addDays, BigNumber, byPressing, daysLate, isLate, ItemRow, nextStep, plural, runningCycles, SidePanel, SpanAxis, SpanBar, SpanGrid, spanOf, SplitBar, weekStart, workDaysLeft } from "./pj-kit";
 import { isClosed } from "./work-ui";
 
 export type PanelId = "plan" | "advice" | "needs" | "notes" | "files" | "repo";
@@ -34,6 +34,7 @@ const NEXT = 7;
  */
 export function Overview({
   data,
+  projectId,
   stats,
   panels,
   panel,
@@ -47,6 +48,7 @@ export function Overview({
   onOpenMilestone,
 }: {
   data: WorkData;
+  projectId?: string;
   stats: Map<string, MilestoneStats>;
   panels: OverviewPanels;
   panel: PanelId | null;
@@ -72,7 +74,7 @@ export function Overview({
   const all = count(items);
   const late = open.filter((t) => isLate(t, now));
 
-  const cycle = data.cycles.find((c) => c.status === "current");
+  const cycle = runningCycles(data.cycles, projectId)[0];
   const week = cycle ? items.filter((t) => t.cycleId === cycle.id) : [];
   const weekCount = count(week);
 

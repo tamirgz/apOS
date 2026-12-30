@@ -1,14 +1,14 @@
-import { lastActiveLabel } from "@/core/ui/time";
+import { lastActiveLabel, timeAgo } from "@/core/ui/time";
 import Link from "next/link";
 import { isUuid } from "@/core/ai/refs";
 import { db } from "@/core/db/client";
-import { Download, GitBranch } from "lucide-react";
 import type { ModuleRouteProps } from "@/core/modules/types.server";
 import { GlassPanel } from "@/core/ui/GlassPanel";
 import {
   completeProjectNextAction,
   listProjectCategories,
   setProjectCategory,
+  setProjectColor,
   clearProjectHealth,
   setProjectGoal,
   setProjectNextAction,
@@ -17,9 +17,7 @@ import {
 import { usableRepoPath } from "../repo";
 import { AdvisorPanel } from "../components/AdvisorPanel";
 import { getProjectCockpitById } from "../queries";
-import { ProjectPlan, ProjectVitals } from "../components/CockpitHeader";
-import { ProjectPulse } from "../components/ProjectPulse";
-import { pulseProps } from "../pulse";
+import { ProjectPlan, ProjectRepo, ProjectVitals } from "../components/CockpitHeader";
 import { HEALTH_META } from "../health";
 import { ProjectAttention } from "../components/ProjectAttention";
 import { DeleteProjectButton } from "../components/DeleteProjectButton";
@@ -27,17 +25,13 @@ import { ProjectNotes } from "../components/ProjectNotes";
 import { ProjectFiles } from "../components/ProjectFiles";
 import { PrefetchDecisions, ProjectDecisionsTab } from "../components/ProjectDecisionsTab";
 import { ProjectDocs } from "../components/ProjectDocs";
-import { StatusCycleButton } from "../components/StatusCycleButton";
 import { ProjectTitle } from "../components/ProjectTitle";
 import { WorkView } from "../../tasks/components/WorkView";
-import { ProjectMilestoneStrip } from "../../tasks/components/ProjectMilestoneStrip";
 import { packWork } from "../../tasks/pack";
 import { loadWorkData } from "../../tasks/queries";
 import { listProjectFiles } from "../files-actions";
 import { listProjectDocs } from "../docs-actions";
 import { decisionsStamp } from "../decisions";
-
-// shared: core/ui/time.ts lastActiveLabel
 
 function NoProject() {
   return (
@@ -76,12 +70,11 @@ export async function ProjectDetailPage({ params }: ModuleRouteProps) {
   ]);
   if (!project) return <NoProject />;
 
-  const done = work.items.filter((t) => t.status === "done" || t.status === "cancelled").length;
-  const openAttention = attention.filter((a) => a.status === "open");
-
-  const imported = work.items.some((t) => t.externalRef?.startsWith("plane:"));
-  const openCount = work.items.length - done;
-  const chipTone = (c: string) => ({ color: c, borderColor: `color-mix(in oklab, ${c} 35%, transparent)` });
+  const waiting = attention.filter((a) => a.status === "open");
+  const { health } = project.resolvedHealth;
+  // A paused project has no health to judge: say that it is paused, not that it is on track.
+  const word = project.status === "active" ? (health === "on_track" ? null : HEALTH_META[health].label) : project.status;
+  const repoReady = !!usableRepoPath(project.id, project.repoUrl);
 
   return (
     <div className="flex flex-col gap-6">
@@ -93,74 +86,56 @@ export async function ProjectDetailPage({ params }: ModuleRouteProps) {
         decisions={{ count: decisions.count, node: <ProjectDecisionsTab projectId={project.id} stamp={decisions.stamp} /> }}
         head={{
           crumb: (
-            <>
-              <Link href="/m/tasks" className="transition hover:text-ink">
-                Work
-              </Link>{" "}
-              /{" "}
-              <Link href="/m/projects" className="transition hover:text-ink">
-                Projects
-              </Link>{" "}
-              / {project.key ?? project.name}
-            </>
+            <Link href="/m/projects" className="transition hover:text-ink">
+              Projects
+            </Link>
           ),
           title: <ProjectTitle id={project.id} name={project.name} size="head" />,
-          chips: (
-            <>
-              <Link href="?tab=overview" className="wk-chip transition hover:brightness-125" style={chipTone(HEALTH_META[project.resolvedHealth.health].accent)} title={project.resolvedHealth.reason}>
-                <span className="dot" />
-                {HEALTH_META[project.resolvedHealth.health].label}
-              </Link>
-              <StatusCycleButton id={project.id} status={project.status} />
-              {project.key && project.key !== project.name && (
-                <span className="wk-chip font-mono" title="Work-item key — items are numbered KEY-N">
-                  {project.key}
-                </span>
-              )}
-              <span className="wk-chip">
-                <span className="font-mono tabular-nums text-ink">{openCount}</span> open · {done} done
-              </span>
-              {project.repoUrl && (
-                <span className="wk-chip" title={project.repoUrl}>
-                  <GitBranch className="size-3" /> {project.repoUrl.includes("github.com") ? "github" : "repo"} · linked
-                </span>
-              )}
-              {imported && (
-                <span className="wk-chip" title="Items were imported from a Plane workspace">
-                  <Download className="size-3" /> Plane · imported
-                </span>
-              )}
-              {openAttention.length > 0 && (
-                <Link href="?tab=overview" className="wk-chip" style={chipTone("var(--color-solar)")}>
-                  <span className="dot" />
-                  {openAttention.length} needs you
-                </Link>
-              )}
-            </>
-          ),
-          actions: <DeleteProjectButton id={project.id} />,
-          askLabel: "Ask about this project",
+          status: word ? { word: word.charAt(0).toUpperCase() + word.slice(1), bad: project.status === "active" } : undefined,
+          needsYou: waiting.length,
+          askLabel: "Ask",
           askQuery: `Everything on ${project.name} — current status, open work, and risks`,
-          about: project.description ? <p className="max-w-3xl text-sm leading-relaxed text-ink-dim">{project.description}</p> : undefined,
         }}
-        overview={
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
-            <div className="flex min-w-0 flex-col gap-5">
-              <ProjectMilestoneStrip />
-              <ProjectPlan
-                id={project.id}
-                goal={project.goal}
-                nextAction={project.nextAction}
-                repoUrl={project.repoUrl}
-                repoReady={!!usableRepoPath(project.id, project.repoUrl)}
-                repoSyncedAt={project.repoSyncedAt}
-                repoSyncError={project.repoSyncError}
-                repoDigest={project.repoDigest}
-                setGoal={setProjectGoal}
-                setNextAction={setProjectNextAction}
-                setRepo={setProjectRepo}
-                completeNextAction={completeProjectNextAction}
-              />
+        overview={{
+          plan: {
+            node: (
+              <>
+                <ProjectPlan
+                  id={project.id}
+                  goal={project.goal}
+                  nextAction={project.nextAction}
+                  setGoal={setProjectGoal}
+                  setNextAction={setProjectNextAction}
+                  completeNextAction={completeProjectNextAction}
+                />
+                <ProjectVitals
+                  id={project.id}
+                  projectKey={project.key}
+                  color={project.color}
+                  status={project.status}
+                  description={project.description}
+                  category={project.category}
+                  categories={categories}
+                  health={health}
+                  healthReason={project.resolvedHealth.reason}
+                  healthSource={project.resolvedHealth.source}
+                  lastActive={lastActiveLabel(project.lastActivityAt)}
+                  setCategory={setProjectCategory}
+                  setColor={setProjectColor}
+                  clearHealth={clearProjectHealth}
+                />
+                <section className="pj-sec">
+                  <h4>Delete</h4>
+                  <div className="pt-1">
+                    <DeleteProjectButton id={project.id} />
+                  </div>
+                </section>
+              </>
+            ),
+          },
+          advice: {
+            note: project.advisorUpdatedAt ? timeAgo(project.advisorUpdatedAt) : undefined,
+            node: (
               <AdvisorPanel
                 projectId={project.id}
                 state={project.advisorState}
@@ -168,42 +143,30 @@ export async function ProjectDetailPage({ params }: ModuleRouteProps) {
                 next={project.advisorNext}
                 updatedAt={project.advisorUpdatedAt}
               />
-              <ProjectAttention
-                items={openAttention.map((a) => ({
-                  id: a.id,
-                  type: a.type,
-                  title: a.title,
-                  body: a.body,
-                }))}
-              />
-            </div>
-            <aside className="flex min-w-0 flex-col gap-5">
-              <ProjectVitals
+            ),
+          },
+          needs: {
+            note: waiting.length || undefined,
+            node: <ProjectAttention items={waiting.map((a) => ({ id: a.id, type: a.type, title: a.title, body: a.body }))} />,
+          },
+          notes: { note: projectNotes.length || undefined, node: <ProjectNotes projectId={project.id} notes={projectNotes} /> },
+          files: { note: projectFiles.length || undefined, node: <ProjectFiles projectId={project.id} files={projectFiles} /> },
+          repo: {
+            note: !project.repoUrl ? "not linked" : project.repoSyncError ? "sync failed" : repoReady ? "synced" : "copying",
+            node: (
+              <ProjectRepo
                 id={project.id}
-                status={project.status}
-                category={project.category}
-                categories={categories}
-                health={project.resolvedHealth.health}
-                healthReason={project.resolvedHealth.reason}
-                healthSource={project.resolvedHealth.source}
-                stats={{
-                  open: project.taskCounts.open,
-                  done: project.taskCounts.done,
-                  overdue: project.taskCounts.overdue,
-                  notes: project.noteCount,
-                }}
-                lastActive={lastActiveLabel(project.lastActivityAt)}
-                setCategory={setProjectCategory}
-                clearHealth={clearProjectHealth}
+                repoUrl={project.repoUrl}
+                repoReady={repoReady}
+                repoSyncedAt={project.repoSyncedAt}
+                repoSyncError={project.repoSyncError}
+                repoDigest={project.repoDigest}
+                imported={work.items.some((t) => t.externalRef?.startsWith("plane:"))}
+                setRepo={setProjectRepo}
               />
-              <ProjectPulse {...pulseProps(work)} />
-            </aside>
-            <div className="grid min-w-0 items-start gap-5 md:grid-cols-2 xl:col-span-2">
-              <ProjectNotes projectId={project.id} notes={projectNotes} />
-              <ProjectFiles projectId={project.id} files={projectFiles} />
-            </div>
-          </div>
-        }
+            ),
+          },
+        }}
       />
     </div>
   );

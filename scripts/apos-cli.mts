@@ -39,6 +39,9 @@
  *               The entries that worked are written: don't send them again
  *
  *   APOS_ACTOR=ethos-sec   prefix for who the activity log credits ("ethos-sec:apos-cli#3f9a1c")
+ *   APOS_SESSION=lane-2    whose claims these are: commands with the same APOS_ACTOR and
+ *                          APOS_SESSION hold, extend and release the same claims. Defaults
+ *                          to the Claude Code session; outside one, APOS_ACTOR alone decides.
  *   APOS_DAEMON=0          always run in a process of its own (see apos-client.mjs)
  *   APOS_DEBUG=1           also print the app's own logs to stderr (silenced by default)
  */
@@ -61,6 +64,7 @@ const { readStdin, readArgFile } = await import("./apos-args.mjs");
 const r = await runCli({
   argv: process.argv.slice(2),
   actor: process.env.APOS_ACTOR ?? "",
+  session: process.env.APOS_SESSION || process.env.CLAUDE_CODE_SESSION_ID,
   callerCwd: process.env.APOS_CALLER_CWD,
   stdin: readStdin,
   file: readArgFile,

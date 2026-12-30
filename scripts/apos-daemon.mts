@@ -8,13 +8,13 @@
  *   name, so a new release or an edited .env.local gets a new process and the
  *   old one goes idle and leaves.
  * - It listens on a socket file in a folder only this user can open. No port.
- * - Every call brings its own arguments, folder and actor, and gets its own
+ * - Every call brings its own arguments, folder, actor and session, and gets its own
  *   session, exactly as if it ran alone.
  * - It exits after 10 idle minutes (APOS_DAEMON_IDLE_MS).
  *
  * One connection per call, a JSON line each way:
  *   ← {"ready":true}                      nothing has been asked yet
- *   → {"argv":[…],"actor":…,"callerCwd":…,"texts":{…}}
+ *   → {"argv":[…],"actor":…,"session":…,"callerCwd":…,"texts":{…}}
  *   ← {"started":true} | {"refused":why}  refused: nothing ran, run it yourself
  *   ← {"out":…,"err":…,"code":…}
  */
@@ -35,7 +35,7 @@ const { createInterface } = await import("node:readline");
 const { runCli, touchesFiles } = await import("@/core/ai/cli-run");
 const { sql } = await import("@/core/db/client");
 type Socket = import("node:net").Socket;
-type Ask = { argv: string[]; actor: string; callerCwd?: string; texts: Record<string, { text?: string; error?: string }> };
+type Ask = { argv: string[]; actor: string; session?: string; callerCwd?: string; texts: Record<string, { text?: string; error?: string }> };
 
 const path = process.argv[2];
 const idleMs = Number(process.env.APOS_DAEMON_IDLE_MS) || 10 * 60_000;
@@ -70,7 +70,7 @@ async function answer(s: Socket, line: string) {
   await turn(async () => {
     // Before anything runs: a caller that never sees this line may safely run the call itself.
     await say(s, { started: true });
-    const r = await runCli({ argv: ask.argv, actor: ask.actor, callerCwd: ask.callerCwd, stdin: () => text("-"), file: text, via: "daemon" });
+    const r = await runCli({ argv: ask.argv, actor: ask.actor, session: ask.session, callerCwd: ask.callerCwd, stdin: () => text("-"), file: text, via: "daemon" });
     await say(s, r);
   });
 }

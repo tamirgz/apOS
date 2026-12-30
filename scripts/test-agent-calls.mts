@@ -267,12 +267,12 @@ await check("the text that arrives is the text that was sent", async () => {
   assert.equal(cli(["tasks.comment", `ref=${quiet}`, "body=@big.md"], on).code, 0);
   assert.ok(json(cli(["tasks.get", `ref=${quiet}`, "--json"], on)).activity.some((a: any) => a.comment === big), "a long text, both ways");
 });
-await check("every call has its own name, session and folder", async () => {
+await check("every call has its own name and folder", async () => {
   const ids = await Promise.all([1, 2, 3, 4].map((n) => cliAsync(["tasks.comment", `ref=${quiet}`, `body=zz name ${n}`], { APOS_ACTOR: `zz-agent-${n}` })));
   assert.ok(ids.every((r) => r.code === 0));
   const by = (await call("tasks.get", { ref: quiet, comments: "all" })).activity.filter((a: any) => /^zz name \d$/.test(a.comment ?? ""));
   for (const c of by) assert.match(c.by, new RegExp(`zz-agent-${c.comment.at(-1)}(:apos-cli)?#`), c.by);
-  assert.equal(new Set(by.map((c: any) => c.by.split("#")[1])).size, 4, "four sessions");
+  assert.equal(new Set(by.map((c: any) => c.by)).size, 4, "four names");
   const repos = ["one", "two"].map((n) => join(dir, n));
   for (const r of repos) {
     mkdirSync(join(r, "sub"), { recursive: true });
@@ -281,6 +281,23 @@ await check("every call has its own name, session and folder", async () => {
   }
   const found = await Promise.all(repos.map((r) => cliAsync(["projects.find", "--json"], {}, join(r, "sub"))));
   assert.deepEqual(found.map((f) => json(f).project?.name), [`${P} one`, `${P} two`]);
+});
+await check("a claim made by one command is the caller's in the next, and nobody else's", async () => {
+  const { created } = await call("tasks.create", { title: "zz claimed from the command line", project: P });
+  const ref = `ref=${created.identifier}`;
+  const me = { APOS_ACTOR: "zz-lead", APOS_SESSION: "zz-one" };
+  for (const daemon of ["0", "1"]) {
+    const run = (tool: string, env: Record<string, string>) => cli([tool, ref, "--json"], { daemon, env });
+    assert.equal(json(run("tasks.claim", me)).claimed.identifier, created.identifier);
+    assert.equal(run("tasks.claim", me).code, 0, "claiming again extends it");
+    for (const other of [{ ...me, APOS_SESSION: "zz-two" }, { ...me, APOS_ACTOR: "zz-other" }])
+      for (const tool of ["tasks.claim", "tasks.release"]) assert.notEqual(run(tool, other).code, 0, `${tool} by ${JSON.stringify(other)}`);
+    assert.equal(json(run("tasks.release", me)).released.identifier, created.identifier);
+    // Outside an agent session the actor's name is enough.
+    const script = { APOS_ACTOR: "zz-script", APOS_SESSION: "", CLAUDE_CODE_SESSION_ID: "" };
+    assert.equal(run("tasks.claim", script).code, 0);
+    assert.equal(run("tasks.release", script).code, 0);
+  }
 });
 await check("a call that uses files runs as the caller, not through the process", () => {
   const n = () => logged().filter((l) => l.via === "daemon").length;

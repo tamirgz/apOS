@@ -23,7 +23,7 @@ export function ProjectAttention({ items }: { items: Item[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
 
-  if (items.length === 0) return null;
+  if (items.length === 0) return <p className="text-sm text-ink-dim">Nothing is waiting for you.</p>;
 
   const resolve = (fn: (id: string) => Promise<void>, id: string) =>
     start(async () => {
@@ -33,9 +33,6 @@ export function ProjectAttention({ items }: { items: Item[] }) {
 
   return (
     <section aria-label="Needs you" className="flex flex-col gap-2.5">
-      <h3 className="wk-sec-h !text-solar">
-        Needs you <span className="tabular-nums">{items.length}</span>
-      </h3>
       <AnimatePresence mode="popLayout">
         {items.map((a) => (
           <motion.div

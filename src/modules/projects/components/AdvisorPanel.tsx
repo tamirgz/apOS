@@ -1,28 +1,17 @@
 "use client";
 
-import { timeAgo } from "@/core/ui/time";
-
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Check,
-  Compass,
-  Layers,
-  ListPlus,
-  OctagonAlert,
-  RefreshCw,
-  Sparkles,
-} from "lucide-react";
+import { Check } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { act } from "@/core/ui/feedback";
+import { timeAgo } from "@/core/ui/time";
 import {
   advisorToFeature,
   advisorToTask,
   reconsiderProject,
   runProjectAdvisor,
 } from "../actions";
-
-const ago = (d: Date | string | null) => timeAgo(d);
 
 /** P1 Project Advisor — grounded read + act-on-it controls. */
 export function AdvisorPanel({
@@ -44,6 +33,7 @@ export function AdvisorPanel({
   const [did, setDid] = useState<string | null>(null);
   const [angleOpen, setAngleOpen] = useState(false);
   const [angle, setAngle] = useState("");
+  const [full, setFull] = useState(false);
 
   const reRead = () => {
     setRunning(true);
@@ -75,12 +65,6 @@ export function AdvisorPanel({
       router.refresh();
     });
 
-  const doneChip = did && (
-    <span className="inline-flex items-center gap-1 text-xs text-plasma">
-      <Check className="size-3" /> {did}
-    </span>
-  );
-
   const reconsider = () => {
     const a = angle.trim();
     if (!a) return;
@@ -96,30 +80,52 @@ export function AdvisorPanel({
     });
   };
 
-  return (
-    <section aria-label="Advisor" className="glass flex flex-col gap-3 rounded-2xl p-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="wk-sec-h">
-          <Compass className="size-3.5 text-violet" /> Advisor
-        </h3>
-        {updatedAt && <span className="text-[11px] text-ink-faint">read {ago(updatedAt)}</span>}
-        <div className="ml-auto flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setAngleOpen((o) => !o)}
-            disabled={running}
-            title="Ask the advisor to reconsider this project from a different angle"
-            className="wk-btn !py-1 text-xs"
-          >
-            <Sparkles className="size-3.5 text-violet" /> Angle
-          </button>
-          <button type="button" onClick={reRead} disabled={running} title="Re-read all active projects" className="wk-btn violet !py-1 text-xs">
-            <RefreshCw className={cn("size-3.5", running && "animate-spin")} />
-            {running ? "Reading…" : "Re-read"}
-          </button>
-        </div>
-      </div>
+  const sections = [
+    { id: "next", title: "Next move", text: next, take: 2 },
+    { id: "way", title: "In the way", text: blocker, take: 1 },
+    { id: "was", title: "What happened", text: state, take: 2 },
+  ].filter((x): x is typeof x & { text: string } => !!x.text);
+  const cut = sections.some((x) => firstSentences(x.text, x.take) !== x.text);
 
+  return (
+    <>
+      {sections.length === 0 && <p className="text-sm text-ink-dim">No advice yet. Get new advice reads this project from its items, notes and code.</p>}
+      {sections.map((x) => (
+        <section key={x.id} className={cn("pj-sec", x.id === "next" && "lead")}>
+          <h4>{x.title}</h4>
+          <p dir="auto">{full ? x.text : firstSentences(x.text, x.take)}</p>
+          {x.id !== "was" && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+              <button type="button" className="pj-btn" disabled={pending} onClick={() => toItem(x.text, x.id === "next" ? "next" : "blocker")}>
+                Make it a work item
+              </button>
+              {x.id === "next" && (
+                <button type="button" className="pj-btn" disabled={pending} onClick={() => create(() => advisorToFeature(projectId, x.text), "module")}>
+                  Start a module
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      ))}
+      <div className="flex flex-wrap items-center gap-2 border-t border-ion/10 pt-4">
+        {cut && (
+          <button type="button" className="pj-btn" aria-expanded={full} onClick={() => setFull((f) => !f)}>
+            {full ? "Show the short version" : "Read the full advice"}
+          </button>
+        )}
+        <button type="button" className="pj-btn" onClick={reRead} disabled={running} title="Reads all active projects again">
+          {running ? "Reading…" : "Get new advice"}
+        </button>
+        <button type="button" className="pj-btn" aria-expanded={angleOpen} onClick={() => setAngleOpen((o) => !o)} disabled={running}>
+          Change the angle
+        </button>
+        {did && (
+          <span role="status" className="inline-flex items-center gap-1 text-xs text-plasma">
+            <Check className="size-3" /> {did}
+          </span>
+        )}
+      </div>
       {angleOpen && (
         <form
           onSubmit={(e) => {
@@ -132,76 +138,22 @@ export function AdvisorPanel({
             autoFocus
             value={angle}
             onChange={(e) => setAngle(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setAngleOpen(false)}
-            placeholder="Reconsider from a different angle — e.g. 'be more critical' · 'fastest path to a demo?'"
-            className="h-8 min-w-0 flex-1 rounded-lg bg-ink/5 px-3 text-[13px] text-ink outline-none placeholder:text-ink-faint focus:bg-ink/8"
+            aria-label="The angle to look from"
+            placeholder="Be more critical, or: fastest path to a demo?"
+            className="h-9 min-w-0 flex-1 rounded-lg bg-ink/5 px-3 text-[13px] text-ink outline-none placeholder:text-ink-faint focus:bg-ink/8"
           />
-          <button type="submit" disabled={!angle.trim()} className="wk-btn violet !py-1 text-xs">
-            Reconsider
+          <button type="submit" disabled={!angle.trim()} className="wk-btn primary">
+            Ask
           </button>
         </form>
       )}
-
-      {state ? (
-        <div className="flex flex-col gap-2.5">
-          <p dir="auto" className="wk-read !text-[13px]">
-            <b>Read</b> · {state}
-          </p>
-          {blocker && (
-            <div className="flex flex-col gap-1.5">
-              <p dir="auto" className="wk-read flare !text-[13px]">
-                <b>Blocker</b> · {blocker}
-              </p>
-              <div className="flex items-center gap-1.5 pl-3">
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => toItem(blocker, "blocker")}
-                  title="File this blocker as a high-priority work item"
-                  className="wk-btn !gap-1 !px-2 !py-0.5 text-[11.5px]"
-                >
-                  <OctagonAlert className="size-3 text-flare" /> File as item
-                </button>
-              </div>
-            </div>
-          )}
-          {next && (
-            <div className="flex flex-col gap-1.5">
-              <p dir="auto" className="wk-read plasma !text-[13px]">
-                <b>Next move</b> · {next}
-              </p>
-              {/* Act on the recommendation — turn it into a work item or a module. */}
-              <div className="flex flex-wrap items-center gap-1.5 pl-3">
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => toItem(next, "next")}
-                  title="Add this next move to the project's work items"
-                  className="wk-btn !gap-1 !px-2 !py-0.5 text-[11.5px]"
-                >
-                  <ListPlus className="size-3 text-plasma" /> Work item
-                </button>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => create(() => advisorToFeature(projectId, next), "module")}
-                  title="Start a module for this next move"
-                  className="wk-btn !gap-1 !px-2 !py-0.5 text-[11.5px]"
-                >
-                  <Layers className="size-3 text-solar" /> Module
-                </button>
-                {doneChip}
-              </div>
-            </div>
-          )}
-          {!next && doneChip}
-        </div>
-      ) : (
-        <p className="text-[13px] text-ink-faint">
-          No advisor read yet — <span className="text-ink-dim">Re-read</span> has the chief-of-staff assess this project from its items,
-          notes and code.
-        </p>
-      )}
-    </section>
+      {updatedAt && <p className="text-xs text-ink-faint">Read {timeAgo(updatedAt)}</p>}
+    </>
   );
+}
+
+/** The first sentences of a longer text. An abbreviation or a version number does not end one. */
+function firstSentences(text: string, n: number) {
+  const parts = text.split(/(?<=[.!?])\s+(?=[A-Z\u0590-\u05ff])/);
+  return parts.length > n ? parts.slice(0, n).join(" ") : text;
 }

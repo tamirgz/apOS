@@ -1,14 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { ArrowRight, Check, GitBranch, Pencil, Target, X } from "lucide-react";
-import Link from "next/link";
+import { useOptimistic, useState, useTransition } from "react";
+import { Check, Pencil, X } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { act } from "@/core/ui/feedback";
 import { timeAgo } from "@/core/ui/time";
-import { useLiveEvents } from "@/core/ui/useLiveEvents";
 import { HEALTH_META } from "../health";
+import { PROJECT_COLORS, projectColor, swatchColor } from "../project-color";
 import { CategoryPicker } from "./CategoryPicker";
+import { StatusCycleButton } from "./StatusCycleButton";
 import type { ProjectHealth, ProjectStatus } from "../schema";
 
 /** One inline-editable line (goal / next action). Enter or ✓ saves; Esc cancels. */
@@ -136,27 +136,54 @@ function EditableLine({
   );
 }
 
-/**
- * The project's plan: goal, next action and repo as editable properties, with
- * the repo watcher's latest read of the code underneath.
- */
+/** Goal and next action, both editable in place. */
 export function ProjectPlan({
   id,
   goal,
   nextAction,
-  repoUrl,
-  repoReady,
-  repoSyncedAt,
-  repoSyncError,
-  repoDigest,
   setGoal,
   setNextAction,
-  setRepo,
   completeNextAction,
 }: {
   id: string;
   goal: string | null;
   nextAction: string | null;
+  completeNextAction: (id: string) => Promise<void>;
+  setGoal: (id: string, goal: string | null) => Promise<void>;
+  setNextAction: (id: string, nextAction: string | null) => Promise<void>;
+}) {
+  return (
+    <>
+      <section className="pj-sec">
+        <h4>Goal</h4>
+        <EditableLine value={goal} placeholder="What outcome is this project for?" failedTitle="Couldn't save the goal" onSave={(v) => setGoal(id, v)} />
+      </section>
+      <section className="pj-sec">
+        <h4>Next action</h4>
+        <EditableLine
+          value={nextAction}
+          placeholder="One concrete step"
+          failedTitle="Couldn't save the next action"
+          onSave={(v) => setNextAction(id, v)}
+          onComplete={() => completeNextAction(id)}
+        />
+      </section>
+    </>
+  );
+}
+
+/** The repo behind the project: where it is, how fresh the copy is, and the repo watcher's latest read of the code. */
+export function ProjectRepo({
+  id,
+  repoUrl,
+  repoReady,
+  repoSyncedAt,
+  repoSyncError,
+  repoDigest,
+  imported,
+  setRepo,
+}: {
+  id: string;
   repoUrl: string | null;
   /** True once the read-only clone exists (or the local path is a git repo). */
   repoReady: boolean;
@@ -165,150 +192,92 @@ export function ProjectPlan({
   repoSyncError: string | null;
   /** Repo-watcher routine's latest "what's moving in the code" digest. */
   repoDigest: string | null;
-  completeNextAction: (id: string) => Promise<void>;
-  setGoal: (id: string, goal: string | null) => Promise<void>;
-  setNextAction: (id: string, nextAction: string | null) => Promise<void>;
+  /** The items came from a Plane workspace. */
+  imported: boolean;
   setRepo: (id: string, repoUrl: string | null) => Promise<void>;
 }) {
-  // The worker announces repo-sync (and advisor) completion on this channel —
-  // refresh so "copying…" flips to "synced" (and fresh reads appear) live.
-  useLiveEvents(["projects_changed"]);
-
   return (
-    <section aria-label="Plan" className="glass flex flex-col gap-3 rounded-2xl p-5">
-      <h3 className="wk-sec-h">Plan</h3>
-      <dl className="wk-props !grid-cols-[112px_minmax(0,1fr)] !items-start !gap-y-2">
-        <dt className="pt-1.5">
-          <Target className="size-3.5 text-plasma" /> Goal
-        </dt>
-        <dd>
-          <EditableLine
-            value={goal}
-            placeholder="What outcome is this project for?"
-            failedTitle="Couldn't save the goal"
-            onSave={(v) => setGoal(id, v)}
-          />
-        </dd>
-        <dt className="pt-1.5">
-          <ArrowRight className="size-3.5 text-solar" /> Next action
-        </dt>
-        <dd>
-          <EditableLine
-            value={nextAction}
-            placeholder="One concrete step"
-            failedTitle="Couldn't save the next action"
-            onSave={(v) => setNextAction(id, v)}
-            onComplete={() => completeNextAction(id)}
-          />
-        </dd>
-        <dt className="pt-1.5">
-          <GitBranch className="size-3.5 text-ion" /> Repo
-        </dt>
-        <dd className="!flex-nowrap">
-          <div className="min-w-0 flex-1">
-            <EditableLine
-              value={repoUrl}
-              placeholder="GitHub URL or local path — agents read the real code"
-              failedTitle="Couldn't attach the repo"
-              onSave={(v) => setRepo(id, v)}
-            />
-          </div>
-          {repoUrl && (
-            <span
-              className="wk-chip mt-0.5 shrink-0 !px-2 !py-px !text-[11px]"
-              style={{
-                color: repoSyncError
-                  ? "var(--color-flare)"
-                  : repoReady
-                    ? "var(--color-plasma)"
-                    : "var(--color-solar)",
-              }}
-              title={
-                repoSyncError
-                  ? `Couldn't refresh the read-only copy: ${repoSyncError}`
-                  : repoReady
-                    ? "Read-only copy of the repo's main branch — refreshed nightly, and before each Workbench run"
-                    : "Copying in the background — refresh in a moment"
-              }
-            >
-              <i className="dot" />
-              {repoSyncError
-                ? "sync failed"
-                : repoReady
-                  ? repoSyncedAt
-                    ? `synced ${timeAgo(repoSyncedAt)}`
-                    : "synced"
-                  : "copying…"}
-            </span>
-          )}
-        </dd>
-      </dl>
-      {/* A digest outlives a detached repo — and one written before the
+    <>
+      <section className="pj-sec">
+        <h4>Address</h4>
+        <EditableLine value={repoUrl} placeholder="GitHub URL or local path, so agents read the real code" failedTitle="Couldn't attach the repo" onSave={(v) => setRepo(id, v)} />
+      </section>
+      {repoUrl && (
+        <section className="pj-sec">
+          <h4>Copy on this computer</h4>
+          <p className={repoSyncError ? "text-flare" : undefined}>
+            {repoSyncError
+              ? `The last refresh failed: ${repoSyncError}`
+              : repoReady
+                ? `Read-only copy of the main branch${repoSyncedAt ? `, refreshed ${timeAgo(repoSyncedAt)}` : ""}.`
+                : "Copying in the background."}
+          </p>
+        </section>
+      )}
+      {/* A digest outlives a detached repo, and one written before the
           agents were bound per project described another repo entirely. */}
       {repoUrl && repoDigest && (
-        <p dir="auto" className="wk-read plasma">
-          <b>Repo watcher</b> · {repoDigest}
-        </p>
+        <section className="pj-sec">
+          <h4>What is moving in the code</h4>
+          <p dir="auto">{repoDigest}</p>
+        </section>
       )}
-    </section>
+      {imported && (
+        <section className="pj-sec">
+          <h4>Import</h4>
+          <p>Items were imported from a Plane workspace.</p>
+        </section>
+      )}
+    </>
   );
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Health, category and the headline counts, for the Overview's side column. */
+/** Health, colour, category, status and what the project is, for the Plan panel. */
 export function ProjectVitals({
   id,
+  projectKey,
+  color,
   status,
+  description,
   category,
   categories,
   health,
   healthReason,
   healthSource,
-  stats,
   lastActive,
   setCategory,
+  setColor,
   clearHealth,
 }: {
   id: string;
+  projectKey: string | null;
+  color: string | null;
   status: ProjectStatus;
+  description: string | null;
   category: string | null;
   categories: string[];
   health: ProjectHealth;
   healthReason: string;
   healthSource: "agent" | "derived";
-  stats: { open: number; done: number; overdue: number; notes: number };
   lastActive: string;
   setCategory: (id: string, category: string | null) => Promise<void>;
-  clearHealth?: (id: string) => Promise<void>;
+  setColor: (id: string, color: string | null) => Promise<void>;
+  clearHealth: (id: string) => Promise<void>;
 }) {
   const meta = HEALTH_META[health];
   const [clearing, startClear] = useTransition();
-  const tiles: { label: string; n: number; href?: string; tone?: string }[] = [
-    { label: "open", n: stats.open, href: "?tab=items" },
-    { label: "done", n: stats.done },
-    { label: "overdue", n: stats.overdue, href: "?tab=items", tone: stats.overdue > 0 ? "var(--color-flare)" : undefined },
-    { label: "notes", n: stats.notes, href: "#project-notes" },
-  ];
   return (
-    <section aria-label="Health" className="glass flex flex-col gap-4 rounded-2xl p-5">
-      <div className="flex items-center gap-2">
-        <h3 className="wk-sec-h">Health</h3>
-        <span
-          className="ml-auto text-[11px] text-ink-faint"
-          title={healthSource === "agent" ? "Set by the Project-pulse agent" : "Derived from activity (no agent run yet)"}
-        >
-          {healthSource === "agent" ? "project pulse" : "from activity"} · {lastActive}
-        </span>
-      </div>
-      <div className="flex flex-col gap-1">
-        <span className="flex items-center gap-2 font-display text-[22px] leading-tight" style={{ color: meta.accent }}>
-          <i className="inline-block size-2.5 rounded-full" style={{ background: meta.accent }} />
-          {cap(status === "active" ? meta.label : status)}
-        </span>
-        <div className="flex items-start gap-2">
-          <p className="min-w-0 flex-1 text-[13px] leading-snug text-ink-dim">{healthReason}</p>
-          {clearHealth && healthSource === "agent" && health !== "on_track" && status === "active" && (
+    <>
+      <section className="pj-sec">
+        <h4 title={healthSource === "agent" ? "Set by the Project-pulse agent" : "Read from the project's activity"}>Health</h4>
+        <p>
+          <b style={{ color: status === "active" ? meta.accent : undefined }}>{cap(status === "active" ? meta.label : status)}.</b> {healthReason !== status && healthReason}
+        </p>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="text-[12px] text-ink-faint">{lastActive}</span>
+          {healthSource === "agent" && health !== "on_track" && status === "active" && (
             <button
               type="button"
               disabled={clearing}
@@ -318,39 +287,58 @@ export function ProjectVitals({
                 })
               }
               title="Overrule the Project-pulse agent: drop its call and go back to the live signals"
-              className="wk-btn shrink-0 !gap-1 !px-2 !py-0.5 text-[11.5px]"
+              className="pj-btn"
             >
-              <X className="size-3" /> Not {meta.label}
+              Not {meta.label}
             </button>
           )}
         </div>
-      </div>
-      <div className="grid grid-cols-4 gap-2">
-        {tiles.map((t) => {
-          const body = (
-            <>
-              <span className="font-display text-[22px] leading-none tabular-nums text-ink" style={t.tone ? { color: t.tone } : undefined}>
-                {t.n}
-              </span>
-              <span className="text-[11.5px] text-ink-faint">{t.label}</span>
-            </>
-          );
-          const cls = "flex flex-col gap-1.5 rounded-xl border border-ion/10 bg-ink/[0.03] px-3 py-2.5";
-          return t.href ? (
-            <Link key={t.label} href={t.href} className={cn(cls, "transition hover:border-ion/25")}>
-              {body}
-            </Link>
-          ) : (
-            <div key={t.label} className={cls}>
-              {body}
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex items-center gap-2 text-[12.5px] text-ink-faint">
-        Category
-        <CategoryPicker id={id} category={category} categories={categories} onSet={setCategory} />
-      </div>
-    </section>
+      </section>
+      {description && (
+        <section className="pj-sec">
+          <h4>About</h4>
+          <p dir="auto">{description}</p>
+        </section>
+      )}
+      <section className="pj-sec">
+        <h4>Colour</h4>
+        <ColorPicker id={id} projectKey={projectKey} color={color} onSet={setColor} />
+      </section>
+      <section className="pj-sec">
+        <h4>Status, category and key</h4>
+        <div className="flex flex-wrap items-center gap-2 pt-1 text-[12.5px]">
+          <StatusCycleButton id={id} status={status} />
+          <CategoryPicker id={id} category={category} categories={categories} onSet={setCategory} />
+          {projectKey && (
+            <span className="wk-chip font-mono" title="Items are numbered KEY-N">
+              {projectKey}
+            </span>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** The project's colour on cards, timelines and charts. "Default" goes back to the built-in one. */
+function ColorPicker({ id, projectKey, color, onSet }: { id: string; projectKey: string | null; color: string | null; onSet: (id: string, color: string | null) => Promise<void> }) {
+  const [pending, start] = useTransition();
+  const [now, show] = useOptimistic(color);
+  const pick = (c: string | null) =>
+    start(async () => {
+      show(c);
+      await act(() => onSet(id, c), { failed: "Couldn't save the colour" });
+    });
+  return (
+    <div className="pj-swatches" role="group" aria-label="Project colour" aria-busy={pending}>
+      <button type="button" aria-pressed={now === null} onClick={() => pick(null)}>
+        <i style={{ background: projectColor({ key: projectKey }) }} aria-hidden /> Default
+      </button>
+      {PROJECT_COLORS.map((c) => (
+        <button key={c.light} type="button" aria-pressed={now === c.light} aria-label={c.name} title={c.name} onClick={() => pick(c.light)}>
+          <i style={{ background: swatchColor(c) }} aria-hidden />
+        </button>
+      ))}
+    </div>
   );
 }

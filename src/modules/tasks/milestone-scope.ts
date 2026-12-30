@@ -400,3 +400,6 @@ export function orderMilestones(ms: MilestoneInfo[]): MilestoneInfo[] {
       +a.createdAt - +b.createdAt,
   );
 }
+
+/** The stage being worked on: the first active one, else the first still planned. */
+export const currentStage = (all: MilestoneInfo[]) => all.find((m) => m.status === "active") ?? all.find((m) => m.status === "planned");

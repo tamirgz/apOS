@@ -1,9 +1,9 @@
 "use client";
 
-import { act } from "@/core/ui/feedback";
+import { act, done as said } from "@/core/ui/feedback";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Bookmark,
   CalendarDays,
@@ -18,9 +18,9 @@ import {
   List,
   Plus,
   Repeat,
-  Rows3,
   Scale,
   Search,
+  SlidersHorizontal,
   Sparkles,
   UserRound,
   X,
@@ -31,25 +31,29 @@ import { deleteWorkView, moveTask, saveWorkView, updateTask } from "../actions";
 import { unpackWork, type PackedWorkData } from "../pack";
 import type { WorkData } from "../queries";
 import type { TaskStatus, WorkView as SavedView, WorkViewFilters } from "../schema";
-import { Board, type Flags } from "./Board";
+import type { WorkItem } from "../core";
+import { displayTitle } from "../states";
+import { Board, type Density, type Flags } from "./Board";
 import { CalendarView } from "./CalendarView";
-import { CycleHeader, CyclesView, nextCycleFor } from "./CyclePanel";
-import { CycleStrip } from "./CycleStrip";
-import { ListView } from "./ListView";
+import { CycleHeader, nextCycleFor } from "./CyclePanel";
+import { CyclesView } from "./CyclesView";
+import type { CycleSummary } from "../cycles";
+import { CycleLine } from "./CycleLine";
+import { ListView, type GroupBy } from "./ListView";
 import { ItemMilestones } from "./MilestoneEdit";
 import { MilestonePage, MilestonesView, useMilestoneStats } from "./MilestonesView";
 import { ModuleHeader, ModulesView } from "./ModulesView";
 import { MyWork } from "./MyWork";
+import { Overview, type OverviewPanels, type PanelId } from "./Overview";
 import { PlaneImport } from "./PlaneImport";
 import { QuickCreate } from "./QuickCreate";
 import { Timeline } from "./Timeline";
 import { WorkItemDetail } from "./WorkItemDetail";
+import { isLate } from "./pj-kit";
 import { readPref, writePref } from "./prefs";
 import { isClosed } from "./work-ui";
 import { useWorkItems } from "./useWorkItems";
 import { useSharedRefresh, WorkLiveProvider } from "./work-live";
-
-const DAY = 86_400_000;
 
 // ── URL state ──────────────────────────────────────────────────────────────
 
@@ -110,40 +114,35 @@ function useWorkUrl(hasOverview: boolean, hasMyWork: boolean, hasDocs = false, h
 export interface WorkHead {
   crumb: ReactNode;
   title: ReactNode;
+  /** One word on how the project stands ("Paused", "Blocked"), shown with its late count. */
+  status?: { word: string; bad: boolean };
+  /** Cards waiting for the user. */
+  needsYou?: number;
   chips?: ReactNode;
-  /** Extra buttons, left of "Ask" and "New item". */
-  actions?: ReactNode;
   askLabel: string;
   askQuery: string;
-  /** Under the title row (a project's description). */
-  about?: ReactNode;
 }
 
-function Header({ head, onNew }: { head: WorkHead; onNew: () => void }) {
+function Header({ head, late, onLate, onNeedsYou }: { head: WorkHead; late: number; onLate: () => void; onNeedsYou: () => void }) {
+  const words = [head.status?.word, late > 0 ? `${late} late` : ""].filter(Boolean).join(" · ");
   return (
-    <header className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div className="min-w-0">
-          <div className="font-mono text-xs text-ink-faint">{head.crumb}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-2.5">
-            <h2 className="font-display text-[26px] font-semibold leading-tight tracking-[0.02em] text-ink">{head.title}</h2>
-            {head.chips}
-          </div>
-        </div>
-        <div className="flex-1" />
-        <div className="flex flex-wrap items-center gap-2">
-          {head.actions}
-          <Link href={`/m/ask?q=${encodeURIComponent(head.askQuery)}`} className="wk-btn" title="A cited answer over everything linked here">
-            <Sparkles className="size-3.5 text-ion" />
-            {head.askLabel}
-          </Link>
-          <button type="button" onClick={onNew} className="wk-btn primary">
-            <Plus className="size-3.5 text-plasma" />
-            New item <kbd className="wk-kbd">C</kbd>
+    <header className="pj-head">
+      <span className="pj-crumb">{head.crumb} /</span>
+      <h1>{head.title}</h1>
+      {words &&
+        (late > 0 ? (
+          <button type="button" onClick={onLate} className={cn("pj-pill", (!head.status || head.status.bad) && "late")} title="Show the late items">
+            {words}
           </button>
-        </div>
-      </div>
-      {head.about}
+        ) : (
+          <span className={cn("pj-pill", head.status?.bad && "late")}>{words}</span>
+        ))}
+      {!!head.needsYou && (
+        <button type="button" onClick={onNeedsYou} className="pj-pill" title="Show what is waiting for you">
+          {head.needsYou} need{head.needsYou === 1 ? "s" : ""} you
+        </button>
+      )}
+      {head.chips}
     </header>
   );
 }
@@ -151,25 +150,38 @@ function Header({ head, onNew }: { head: WorkHead; onNew: () => void }) {
 // ── the view ───────────────────────────────────────────────────────────────
 
 type ViewId = Layout | "timeline" | "mywork";
+/** What the view does, on hover. */
 const HINT: Record<ViewId, string> = {
-  board: "drag cards between columns",
-  list: "grouped by state · sorted by priority",
-  calendar: "items on their due dates · dashed while in progress",
-  timeline: "drag a bar to reschedule",
-  mywork: "everything open, across all projects",
+  board: "Drag cards between columns",
+  list: "One line per item, late ones first",
+  calendar: "Items on their due dates, dashed while in progress",
+  timeline: "Drag a bar to move its dates",
+  mywork: "Everything open, across all projects",
 };
+const GROUPS: { id: GroupBy; label: string }[] = [
+  { id: "status", label: "Status" },
+  { id: "module", label: "Module" },
+  { id: "priority", label: "Priority" },
+];
+/** Card sizes on the board; the first two keep the values saved before there were three. */
+const DENSITIES: { id: Density; saved: string; label: string }[] = [
+  { id: "short", saved: "comfortable", label: "short" },
+  { id: "line", saved: "compact", label: "one line" },
+  { id: "full", saved: "full", label: "all details" },
+];
 
 /**
  * The Work surface — one component for /m/tasks (all work) and a project page
- * (scoped, with an Overview tab for the cockpit). A header with the project's
- * status and actions, the cycle strip (progress, burndown, modules, a read
- * of pace and risk), a view bar (Board · List · Calendar · Timeline · My work
- * with filter chips), and the item drawer docked on the right.
+ * (scoped, with an Overview tab for the cockpit). A title line with what needs
+ * attention, the tabs, the running week in one line, a view bar (Board · List ·
+ * Calendar · Timeline, a filter, late only, the rest under "More filters") and
+ * the item drawer docked on the right.
  */
 type WorkViewProps = {
   data: PackedWorkData;
   projectId?: string;
-  overview?: ReactNode;
+  /** What the Overview's six buttons open; without it there is no Overview tab. */
+  overview?: OverviewPanels;
   /** A project's Docs tab (durable state that isn't work) and how many it holds. */
   docs?: { count: number; node: ReactNode };
   /** A project's Decisions tab (the user's typed decision records) and how many are current. */
@@ -192,7 +204,6 @@ function WorkSurface({
   decisions,
   head,
 }: Omit<WorkViewProps, "data"> & { data: WorkData }) {
-  const router = useRouter();
   // Any write to the tracker (UI, MCP, agents, jobs) refreshes progress live.
   const refresh = useSharedRefresh(projectId);
   // The loaded items with this screen's own writes on top, so an edit shows at once.
@@ -211,13 +222,21 @@ function WorkSurface({
     writePref(prefKey, v);
   };
 
-  // Board density: comfortable (full cards) or compact (one row per item).
-  const [compact, setCompact] = useState(false);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the remembered density after hydration (localStorage is client-only)
-  useEffect(() => setCompact(readPref("work.board.density", "comfortable", ["comfortable", "compact"]) === "compact"), []);
-  const toggleCompact = () => {
-    writePref("work.board.density", compact ? "comfortable" : "compact");
-    setCompact(!compact);
+  const [density, setDensity] = useState<Density>("short");
+  const [groupBy, setGroupBy] = useState<GroupBy>("status");
+  useEffect(() => {
+    const saved = readPref("work.board.density", "comfortable", DENSITIES.map((d) => d.saved));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the remembered card size and grouping after hydration (localStorage is client-only)
+    setDensity(DENSITIES.find((d) => d.saved === saved)?.id ?? "short");
+    setGroupBy(readPref<GroupBy>("work.list.group", "status", GROUPS.map((g) => g.id)));
+  }, []);
+  const pickDensity = (d: Density) => {
+    setDensity(d);
+    writePref("work.board.density", DENSITIES.find((x) => x.id === d)!.saved);
+  };
+  const pickGroup = (g: GroupBy) => {
+    setGroupBy(g);
+    writePref("work.list.group", g);
   };
 
   const [q, setQ] = useState("");
@@ -226,6 +245,10 @@ function WorkSurface({
   const [feature, setFeature] = useState("");
   const [cycle, setCycle] = useState("");
   const [milestone, setMilestone] = useState("");
+  /** Late only, or blocked only. */
+  const [only, setOnly] = useState<"" | "late" | "blocked">("");
+  const [moreFilters, setMoreFilters] = useState(false);
+  const [panel, setPanel] = useState<PanelId | null>(null);
   const [planeOpen, setPlaneOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -257,12 +280,21 @@ function WorkSurface({
   const scopeCycle = openCycle?.id ?? cycle;
   const view: ViewId = tab === "timeline" ? "timeline" : tab === "mywork" ? "mywork" : layout;
 
+  // On a narrow window the tab row scrolls: the open tab stays in sight.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = tabsRef.current;
+    const on = nav?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (nav && on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - nav.offsetLeft - 24;
+  }, [tab]);
+
   // "C" opens New item; Esc closes the drawer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const typing = el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
-      if (creating) return;
+      // A side panel or another dialog has the keyboard.
+      if (creating || document.querySelector("dialog[open]")) return;
       if (e.key === "Escape" && openId && !typing) setOpenId(null);
       else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
@@ -290,10 +322,12 @@ function WorkSurface({
             : t.cycleId === scopeCycle)) &&
       (!inMilestone || inMilestone.has(t.id)),
   );
+  const lateShown = filtered.filter((t) => isLate(t, now)).length;
+  const shown = only === "late" ? filtered.filter((t) => isLate(t, now)) : only === "blocked" ? filtered.filter((t) => !isClosed(t.status) && flags.blocked.has(t.id)) : filtered;
 
 
   // Saved views capture the Work-items filters + layout (not a module / cycle page's scope).
-  const currentFilters: WorkViewFilters = { q, label, project, feature, cycle, milestone, layout };
+  const currentFilters: WorkViewFilters = { q, label, project, feature, cycle, milestone, only, layout };
   const applyView = (f: WorkViewFilters) => {
     setQ(f.q ?? "");
     setLabel(f.label ?? "");
@@ -301,6 +335,7 @@ function WorkSurface({
     setFeature(f.feature ?? "");
     setCycle(f.cycle ?? "");
     setMilestone(f.milestone && data.milestones.milestones.some((m) => m.id === f.milestone) ? f.milestone : "");
+    setOnly(f.only === "late" || f.only === "blocked" ? f.only : "");
     if (f.layout && LAYOUTS.includes(f.layout)) pickLayout(f.layout);
   };
 
@@ -312,6 +347,30 @@ function WorkSurface({
       const r = await act(() => moveTask(id, status, sortOrder, { quiet: true }), { failed: "Couldn't move the item" });
       if (r.ok && r.value) moving.saved(r.value);
       else moving.failed();
+      refresh();
+    });
+  };
+
+  /** The one-press move on a card or a row: the item's next state, or done from its check circle. */
+  const onStep = (item: WorkItem, to: TaskStatus) => {
+    onMove(item.id, to, item.sortOrder);
+    if (to === "done") said("Done", { body: displayTitle(item) });
+  };
+
+  /** Items into another cycle: shown at once, each one put back if its save fails. */
+  const onMoveTo = (ids: string[], cycle: CycleSummary) => {
+    const moving = ids.map((id) => ({ id, was: edit(id, { cycleId: cycle.id }) }));
+    startMove(async () => {
+      const saved = await Promise.all(
+        moving.map(async ({ id, was }) => {
+          const r = await act(() => updateTask(id, { cycleId: cycle.id }, { quiet: true }), { failed: "Couldn't move the item" });
+          if (r.ok && r.value) was.saved(r.value);
+          else was.failed();
+          return r.ok;
+        }),
+      );
+      const n = saved.filter(Boolean).length;
+      if (n) said(`Moved ${n} to ${cycle.name}`);
       refresh();
     });
   };
@@ -333,7 +392,7 @@ function WorkSurface({
 
   const pickView = (v: ViewId) => {
     if (v === "timeline") return go({ tab: "timeline", module: null, cycle: null });
-    if (v === "mywork") return projectId ? router.push("/m/tasks?tab=mywork") : go({ tab: "mywork", module: null, cycle: null });
+    if (v === "mywork") return go({ tab: "mywork", module: null, cycle: null });
     pickLayout(v);
     if (tab !== "items" && !openModule && !openCycle) go({ tab: "items" });
   };
@@ -357,35 +416,31 @@ function WorkSurface({
   ];
 
   // The all-work page's own header; a project page passes its own.
-  const overdue = openItems.filter((t) => t.dueAt && +new Date(t.dueAt) + DAY < now).length;
+  const late = openItems.filter((t) => isLate(t, now)).length;
   const inReview = openItems.filter((t) => t.status === "review").length;
   const header: WorkHead = head ?? {
-    crumb: "Work / All projects",
+    crumb: "Work",
     title: "All work",
     chips: (
       <>
-        <span className="wk-chip">
-          <span className="font-mono tabular-nums text-ink">{openItems.length}</span> open
-        </span>
-        {overdue > 0 && (
-          <span className="wk-chip" style={{ color: "var(--color-flare)", borderColor: "color-mix(in oklab, var(--color-flare) 35%, transparent)" }}>
-            <span className="dot" />
-            {overdue} overdue
-          </span>
-        )}
-        {inReview > 0 && (
-          <span className="wk-chip" style={{ color: "var(--color-violet)", borderColor: "color-mix(in oklab, var(--color-violet) 35%, transparent)" }}>
-            <span className="dot" />
-            {inReview} in review
-          </span>
-        )}
-        <button type="button" onClick={() => setPlaneOpen(true)} className="wk-chip transition hover:text-ink" title="One-time import from a Plane workspace">
-          <Download className="size-3" /> Plane · import
+        <span className="pj-pill">{openItems.length.toLocaleString("en")} open</span>
+        {inReview > 0 && <span className="pj-pill">{inReview} in review</span>}
+        <button type="button" onClick={() => setPlaneOpen(true)} className="pj-pill inline-flex items-center gap-1.5 transition hover:text-ink" title="One-time import from a Plane workspace">
+          <Download className="size-3" /> Import from Plane
         </button>
       </>
     ),
-    askLabel: "Ask about my work",
+    askLabel: "Ask",
     askQuery: "Across all my projects: what is overdue, blocked or waiting on review, and what should I do next?",
+  };
+  const showLate = () => {
+    // The count is of every late item, so no other filter may hide some of them.
+    applyView({ only: "late" });
+    if (tab !== "items" || openModule || openCycle) go({ tab: "items", module: null, cycle: null, milestone: null });
+  };
+  const openPanel = (id: PanelId | null) => {
+    if (id && tab !== "overview") go({ tab: "overview", module: null, cycle: null, milestone: null });
+    setPanel(id);
   };
 
   const viewTabs: { id: ViewId; label: string; icon: typeof List }[] = [
@@ -393,9 +448,11 @@ function WorkSurface({
     { id: "list", label: "List", icon: List },
     { id: "calendar", label: "Calendar", icon: CalendarDays },
     { id: "timeline", label: "Timeline", icon: ChartGantt },
-    ...(openModule || openCycle ? [] : [{ id: "mywork" as ViewId, label: "My work · all projects", icon: UserRound }]),
+    ...(projectId || openModule || openCycle ? [] : [{ id: "mywork" as ViewId, label: "My work", icon: UserRound }]),
   ];
   const showFilters = view !== "mywork";
+  const setFilters = [label, project, feature, cycle, milestone].filter(Boolean).length;
+  const moduleNames = new Map(data.features.map((f) => [`features:${f.id}`, f.name]));
   const featureForNew = openModule?.id ?? (feature && feature !== "none" ? feature : null);
 
   const drawer = openId && (
@@ -433,15 +490,12 @@ function WorkSurface({
   );
 
   return (
-    <WorkLiveProvider refresh={refresh} bundle={data.milestones} items={items}>
+    <WorkLiveProvider refresh={refresh} bundle={data.milestones} items={items} features={data.features}>
       <div className="flex flex-col gap-4">
-        <Header head={header} onNew={() => setCreating(true)} />
+        <Header head={header} late={late} onLate={showLate} onNeedsYou={() => openPanel("needs")} />
 
-        <nav
-          className="-mx-1 flex items-center gap-1 overflow-x-auto overflow-y-hidden px-1 shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-ion)_12%,transparent)]"
-          role="tablist"
-          aria-label="Sections"
-        >
+        <div className="pj-tabs">
+        <nav ref={tabsRef} role="tablist" aria-label="Sections">
           {sections.map((t) => (
             <button
               key={t.id}
@@ -460,8 +514,35 @@ function WorkSurface({
             </button>
           ))}
         </nav>
+          <Link href={`/m/ask?q=${encodeURIComponent(header.askQuery)}`} className="wk-btn" title={`${header.askLabel}: a cited answer over everything linked here`}>
+            <Sparkles className="size-3.5 text-ion" />
+            Ask
+          </Link>
+          <button type="button" onClick={() => setCreating(true)} className="wk-btn primary">
+            <Plus className="size-3.5 text-plasma" />
+            New item <kbd className="wk-kbd">C</kbd>
+          </button>
+        </div>
 
-        {tab === "overview" && overview}
+        {tab === "overview" && overview && (
+          <Beside drawer={drawer}>
+            <Overview
+              data={live}
+              projectId={projectId}
+              stats={milestoneStats}
+              panels={overview}
+              panel={panel}
+              onPanel={openPanel}
+              onOpen={setOpenId}
+              onStep={onStep}
+              onLate={showLate}
+              onTab={(to) => go({ tab: to, module: null, cycle: null, milestone: null })}
+              onOpenModule={(id) => go({ tab: "modules", module: id })}
+              onOpenCycle={(id) => go({ tab: "cycles", cycle: id })}
+              onOpenMilestone={(id) => go({ tab: "milestones", milestone: id })}
+            />
+          </Beside>
+        )}
         {tab === "docs" && docs?.node}
         {tab === "decisions" && decisions?.node}
 
@@ -482,8 +563,7 @@ function WorkSurface({
           <MilestonesView bundle={data.milestones} items={items} projects={data.projects} projectId={projectId} onOpen={(id) => go({ milestone: id })} />
         )}
         {openMilestone && (
-          <div className="flex items-start gap-4">
-            <div className="min-w-0 flex-1">
+          <Beside drawer={drawer}>
               <MilestonePage
                 key={openMilestone.id}
                 m={openMilestone}
@@ -495,12 +575,11 @@ function WorkSurface({
                 onOpenModule={(id) => go({ tab: "modules", module: id })}
                 onOpenMilestone={(id) => go({ milestone: id })}
               />
-            </div>
-            {drawer}
-          </div>
+          </Beside>
         )}
 
         {tab === "cycles" && !openCycle && (
+          <Beside drawer={drawer}>
           <CyclesView
             cycles={data.cycles}
             items={items}
@@ -509,7 +588,9 @@ function WorkSurface({
             projects={data.projects}
             onSelect={(id) => go({ cycle: id })}
             onOpenItem={setOpenId}
+            onMoveTo={onMoveTo}
           />
+          </Beside>
         )}
         {openCycle && (
           <CycleHeader
@@ -523,13 +604,17 @@ function WorkSurface({
         )}
 
         {workSurface && !openModule && !openCycle && (
-          <CycleStrip
+          <CycleLine
             data={data}
+            projectId={projectId}
             items={items}
+            blockedOnly={only === "blocked"}
+            onBlocked={() => {
+              setOnly(only === "blocked" ? "" : "blocked");
+              if (tab !== "items") go({ tab: "items" });
+            }}
             onOpenCycle={(id) => go({ tab: "cycles", cycle: id })}
-            onOpenModule={(id) => go({ tab: "modules", module: id })}
-            onOpenItem={setOpenId}
-            onPlanCycle={() => go({ tab: "cycles" })}
+            onCycles={() => go({ tab: "cycles" })}
           />
         )}
 
@@ -542,7 +627,7 @@ function WorkSurface({
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="wk-tabs overflow-x-auto" role="tablist" aria-label="Views">
                 {viewTabs.map((v) => (
-                  <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => pickView(v.id)}>
+                  <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => pickView(v.id)} title={HINT[v.id]}>
                     <v.icon className="size-3.5" />
                     {v.label}
                   </button>
@@ -565,6 +650,35 @@ function WorkSurface({
                       </button>
                     )}
                   </label>
+                  <button type="button" className={cn("pj-pill pj-more", setFilters > 0 && "set")} aria-expanded={moreFilters} onClick={() => setMoreFilters(!moreFilters)}>
+                    <SlidersHorizontal className="size-3" /> More filters{setFilters > 0 && ` · ${setFilters}`}
+                  </button>
+                  {view === "list" && (
+                    <select value={groupBy} onChange={(e) => pickGroup(e.target.value as GroupBy)} aria-label="Group" className="pj-pill pj-more">
+                      {GROUPS.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          Group: {g.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {(lateShown > 0 || only === "late") && (
+                    <button type="button" className={cn("pj-pill late pj-more", only === "late" && "on")} aria-pressed={only === "late"} onClick={() => setOnly(only === "late" ? "" : "late")}>
+                      Late only · {lateShown}
+                    </button>
+                  )}
+                  {only === "blocked" && (
+                    <button type="button" className="pj-pill late pj-more on" aria-pressed onClick={() => setOnly("")} title="Show every item again">
+                      Blocked only · {shown.length}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
+            {showFilters && moreFilters && (
+              <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label="More filters">
+                <>
                   {!openCycle && data.cycles.length > 0 && (
                     <select value={cycle} onChange={(e) => setCycle(e.target.value)} aria-label="Cycle" className={cn("wk-filter", cycle && "set")}>
                       <option value="">Cycle: any</option>
@@ -628,43 +742,43 @@ function WorkSurface({
                       ))}
                     </select>
                   )}
-                  {view === "board" && (
-                    <button
-                      type="button"
-                      onClick={toggleCompact}
-                      aria-pressed={compact}
-                      title={compact ? "Comfortable cards" : "Compact cards — one row per item"}
-                      className={cn("wk-filter inline-flex items-center gap-1.5", compact && "set")}
-                    >
-                      <Rows3 className="size-3.5" /> Compact
+                  <select value={density} onChange={(e) => pickDensity(e.target.value as Density)} aria-label="Cards" className={cn("wk-filter", density !== "short" && "set")}>
+                    {DENSITIES.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        Cards: {d.label}
+                      </option>
+                    ))}
+                  </select>
+                  {setFilters > 0 && (
+                    <button type="button" className="pj-btn" onClick={() => applyView({ q, only })}>
+                      Clear filters
                     </button>
                   )}
                 </>
-              )}
-              <div className="flex-1" />
-              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
-                {HINT[view]}
-                {showFilters && (
-                  <>
-                    {" · "}
-                    <span className="tabular-nums">{filtered.filter((t) => !isClosed(t.status)).length}</span> open
-                  </>
-                )}
-              </span>
-            </div>
+              </div>
+            )}
 
-            <div className="flex items-start gap-4">
-              <div className="min-w-0 flex-1">
+            <Beside drawer={drawer}>
                 {view === "board" && (
-                  <Board items={filtered} all={items} flags={flags} selectedId={openId} onOpen={setOpenId} onMove={onMove} compact={compact} />
+                  <Board items={shown} all={items} flags={flags} selectedId={openId} onOpen={setOpenId} onMove={onMove} onStep={onStep} density={density} moduleNames={moduleNames} />
                 )}
                 {view === "list" && (
-                  <ListView items={filtered} data={live} flags={flags} showProject={!projectId} selectedId={openId} onOpen={setOpenId} />
+                  <ListView
+                    items={shown}
+                    data={live}
+                    flags={flags}
+                    groupBy={groupBy}
+                    detailed={density === "full"}
+                    showProject={!projectId}
+                    selectedId={openId}
+                    onOpen={setOpenId}
+                    onStep={onStep}
+                  />
                 )}
-                {view === "calendar" && <CalendarView items={filtered} onOpen={setOpenId} onSchedule={onSchedule} />}
+                {view === "calendar" && <CalendarView items={shown} onOpen={setOpenId} onSchedule={onSchedule} />}
                 {view === "timeline" && (
                   <Timeline
-                    items={filtered}
+                    items={shown}
                     features={projectId ? data.features : data.features.filter((f) => f.status !== "shipped")}
                     projects={data.projects}
                     deps={data.deps}
@@ -678,9 +792,7 @@ function WorkSurface({
                   />
                 )}
                 {view === "mywork" && <MyWork data={live} flags={flags} selectedId={openId} onOpen={setOpenId} />}
-              </div>
-              {drawer}
-            </div>
+            </Beside>
           </>
         )}
 
@@ -703,9 +815,19 @@ function WorkSurface({
   );
 }
 
+/** A screen with the item drawer docked on its right. */
+function Beside({ drawer, children }: { drawer: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-4">
+      <div className="min-w-0 flex-1">{children}</div>
+      {drawer}
+    </div>
+  );
+}
+
 // ── saved views ────────────────────────────────────────────────────────────
 
-const FILTER_KEYS = ["q", "label", "project", "feature", "cycle", "milestone"] as const;
+const FILTER_KEYS = ["q", "label", "project", "feature", "cycle", "milestone", "only"] as const;
 const sameFilters = (a: WorkViewFilters, b: WorkViewFilters) =>
   FILTER_KEYS.every((k) => (a[k] ?? "") === (b[k] ?? "")) && (!b.layout || a.layout === b.layout);
 

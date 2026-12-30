@@ -18,8 +18,9 @@ export function TopBar() {
   // On a phone the fixed menu button sits over this row — clear it here, not
   // with a gutter down the whole page.
   return (
-    <header className="mb-4 flex items-center justify-between gap-2 max-md:pl-11">
-      <div className="flex min-w-0 items-baseline gap-3">
+    <header className="top-bar mb-4 flex items-center justify-between gap-2 max-md:pl-11">
+      {/* A page that brings its own title (.pj-head) hides this one and takes its place. */}
+      <div className="top-title flex min-w-0 items-baseline gap-3">
         <h1 className="page-title truncate font-display text-xl font-semibold tracking-wide text-ink">
           {title}
         </h1>
@@ -31,7 +32,7 @@ export function TopBar() {
           </span>
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+      <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
         <NotificationsBell />
         <button
           type="button"

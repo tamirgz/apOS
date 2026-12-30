@@ -309,6 +309,8 @@ export interface WorkViewFilters {
   feature?: string;
   cycle?: string;
   milestone?: string;
+  /** Only the late items, or only the blocked ones. */
+  only?: "" | "late" | "blocked";
   layout?: "board" | "list" | "calendar";
 }
 

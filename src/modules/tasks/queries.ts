@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/core/db/client";
-import { features, projects, type FeatureStatus } from "@/modules/projects/schema";
+import { features, projects, type FeatureStatus, type ProjectStatus } from "@/modules/projects/schema";
 import { listWorkItems, type WorkItem } from "./core";
 import { listCycles, type CycleSummary } from "./cycles";
 import type { MilestoneBundle } from "./milestone-scope";
@@ -12,6 +12,9 @@ export interface WorkProject {
   name: string;
   key: string | null;
   kind: "project" | "area";
+  status: ProjectStatus;
+  /** The saved colour; null = the default (projectColor). */
+  color: string | null;
 }
 
 export interface WorkFeature {
@@ -57,7 +60,7 @@ export interface WorkData {
 /** The project picker's rows: every project that isn't archived. */
 export function listWorkProjects(): Promise<WorkProject[]> {
   return db
-    .select({ id: projects.id, name: projects.name, key: projects.key, kind: projects.kind })
+    .select({ id: projects.id, name: projects.name, key: projects.key, kind: projects.kind, status: projects.status, color: projects.color })
     .from(projects)
     .where(ne(projects.status, "archived"))
     .orderBy(asc(projects.name));

@@ -1,0 +1,1247 @@
+/* ---------------------------------------------------------------------------
+   The project screens' shared look: one dark card for the main number, plain
+   split bars, schedule rows, step buttons that show on hover, and a side panel
+   for long text. Theme tokens only. Imported once from globals.css.
+--------------------------------------------------------------------------- */
+
+/* ── cards ───────────────────────────────────────────────────────────────── */
+.pj-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 16px;
+}
+/* Ink on panel turned around: dark on a light theme, light on a dark one. */
+.pj-fill {
+  --on: var(--color-panel);
+  --bad: color-mix(in srgb, var(--color-flare) 45%, var(--on));
+  background: var(--color-ink);
+  color: var(--on);
+  box-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.55);
+}
+.pj-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pj-t {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.pj-fill .pj-t,
+.pj-fill .pj-big {
+  color: var(--on);
+}
+.pj-big {
+  font-family: var(--font-display);
+  font-size: 60px;
+  font-weight: 700;
+  line-height: 0.9;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+.pj-big > span {
+  margin-left: -6px;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 400;
+  opacity: 0.75;
+}
+.pj-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--color-ink-dim);
+}
+.pj-fill .pj-foot {
+  color: color-mix(in srgb, var(--on) 78%, transparent);
+}
+.pj-late {
+  color: var(--color-flare);
+}
+.pj-fill .pj-late {
+  color: var(--bad);
+}
+.pj-pill {
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 16%, transparent);
+  border-radius: 99px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--color-ink-dim);
+  white-space: nowrap;
+}
+.pj-pill.late {
+  border-color: color-mix(in srgb, var(--color-flare) 45%, transparent);
+  background: color-mix(in srgb, var(--color-flare) 7%, transparent);
+  color: var(--color-flare);
+}
+.pj-fill .pj-pill {
+  border: 0;
+  padding: 2px 10px;
+  background: var(--on);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.pj-fill .pj-pill.late {
+  color: var(--color-flare);
+}
+.pj-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 14%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--color-raise) 80%, transparent);
+  color: var(--color-ink);
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition: border-color 0.15s;
+}
+.pj-btn:hover {
+  border-color: color-mix(in srgb, var(--color-plasma) 55%, transparent);
+}
+.pj-btn:disabled {
+  opacity: 0.45;
+}
+.pj-fill .pj-btn {
+  border-color: color-mix(in srgb, var(--on) 30%, transparent);
+  background: color-mix(in srgb, var(--on) 82%, var(--color-ink));
+  color: var(--color-ink);
+}
+.pj-chips {
+  display: flex;
+  gap: 6px;
+}
+.pj-chips > button {
+  padding: 5px 11px;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 12%, transparent);
+  border-radius: 99px;
+  font-size: 13px;
+  color: var(--color-ink-dim);
+  white-space: nowrap;
+}
+.pj-chips > button[aria-pressed="true"] {
+  background: var(--color-ink);
+  color: var(--color-raise);
+}
+.pj-chips > button > span {
+  margin-left: 3px;
+  opacity: 0.65;
+}
+.pj-dot {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+/* ── split bar: done, in progress, to do ─────────────────────────────────── */
+.pj-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+.pj-bar > i {
+  min-width: 3px;
+  border-radius: 3px;
+}
+.pj-bar > .done {
+  background: color-mix(in srgb, var(--color-ink) 72%, var(--color-panel));
+}
+.pj-bar > .doing {
+  background: var(--color-plasma);
+}
+.pj-bar > .todo {
+  background: color-mix(in srgb, var(--color-ink) 11%, transparent);
+}
+.pj-fill .pj-bar > .done {
+  background: var(--on);
+}
+.pj-fill .pj-bar > .todo {
+  background: color-mix(in srgb, var(--on) 24%, transparent);
+}
+
+/* ── short item rows with a step button ──────────────────────────────────── */
+.pj-items > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 38px;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
+  font-size: 13.5px;
+  color: var(--color-ink-dim);
+}
+@media (hover: hover) {
+  /* Out of the row until it shows, so the dates stand at the edge. */
+  .pj-items > li:not(:hover, :focus-within) > .pj-step:not(.keep) {
+    position: absolute;
+    right: 0;
+  }
+}
+.pj-items > li:first-child {
+  border-top: 0;
+}
+.pj-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--color-ink);
+  text-align: left;
+}
+/* The row's own button covers the row, so the whole of it is the click target. */
+.pj-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+}
+.pj-hover:not(.wk-card):hover {
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--color-plasma) 9%, transparent);
+}
+/* Shown when the row has the mouse or the keyboard; always shown on touch. */
+.pj-step {
+  position: relative;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.pj-hover:hover .pj-step,
+.pj-hover:focus-within .pj-step,
+.pj-step:focus-visible,
+.pj-step.keep {
+  opacity: 1;
+}
+@media (hover: none) {
+  .pj-step {
+    opacity: 1;
+  }
+  /* A finger gets a taller target than the button looks. */
+  .pj-step::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
+
+/* ── schedule rows ───────────────────────────────────────────────────────── */
+.pj-plan {
+  --name: 190px;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.pj-pg {
+  display: grid;
+  grid-template-columns: var(--name) minmax(0, 1fr);
+  align-items: center;
+  padding-right: 18px;
+}
+.pj-axis {
+  position: relative;
+  height: 24px;
+  font-size: 12px;
+  color: var(--color-ink-faint);
+}
+.pj-axis > span {
+  position: absolute;
+  top: 2px;
+  white-space: nowrap;
+}
+.pj-axis > .today {
+  transform: translateX(-50%);
+  padding: 1px 9px;
+  border-radius: 99px;
+  background: var(--color-plasma);
+  color: var(--color-raise);
+  font-weight: 600;
+}
+.pj-grid {
+  position: absolute;
+  inset: 0 18px 0 var(--name);
+  pointer-events: none;
+}
+.pj-grid > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
+}
+.pj-grid > .today {
+  width: 1.5px;
+  background: var(--color-plasma);
+}
+.pj-pn {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 14px 0 16px;
+  font-size: 13px;
+  color: var(--color-ink-faint);
+}
+.pj-card .pj-plan {
+  --name: 174px;
+}
+.pj-card .pj-pn {
+  padding-left: 0;
+  color: var(--color-ink);
+}
+.pj-pn > span {
+  flex: none;
+  font-size: 12.5px;
+}
+.pj-track {
+  position: relative;
+  height: 36px;
+  min-width: 0;
+}
+.pj-track > em {
+  position: absolute;
+  inset: 9px 0;
+  font-size: 12.5px;
+  font-style: normal;
+  color: var(--color-ink-faint);
+}
+.pj-span {
+  position: absolute;
+  top: 11px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-ink) 15%, var(--color-panel));
+}
+.pj-span > i {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--color-ink) 72%, var(--color-panel));
+}
+.pj-over {
+  position: absolute;
+  top: 17px;
+  height: 2px;
+  background: var(--color-flare);
+}
+.pj-over-n {
+  position: absolute;
+  top: 9px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  color: var(--color-flare);
+}
+
+/* ── Overview: six doors to the long text ────────────────────────────────── */
+.pj-doors {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.pj-doors > button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  color: var(--color-ink-dim);
+  white-space: nowrap;
+}
+.pj-doors > button > b {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.pj-doors > button > i {
+  margin-left: auto;
+  font-style: normal;
+  opacity: 0.6;
+}
+.pj-doors > button[aria-expanded="true"] {
+  outline: 2px solid var(--color-ink);
+}
+
+/* ── side panel ──────────────────────────────────────────────────────────── */
+dialog.pj-side {
+  position: fixed;
+  inset: 12px 12px 12px auto;
+  width: min(460px, calc(100vw - 24px));
+  height: auto;
+  max-height: none;
+  max-width: none;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 22px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--color-raise);
+  color: var(--color-ink);
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.45);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+dialog.pj-side[open] {
+  animation: pj-in 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+dialog.pj-side::backdrop {
+  background: color-mix(in srgb, var(--color-void) 35%, transparent);
+}
+@keyframes pj-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+}
+.pj-sec {
+  display: grid;
+  gap: 4px;
+}
+.pj-sec + .pj-sec {
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 8%, transparent);
+}
+.pj-sec > h4 {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.pj-sec.lead > p {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+/* ── one-line strip ──────────────────────────────────────────────────────── */
+.pj-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--color-ink-dim);
+}
+.pj-line b {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+/* ── list ────────────────────────────────────────────────────────────────── */
+.pj-lr {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 200px 80px 84px;
+  gap: 16px;
+  align-items: center;
+  min-height: 38px;
+  padding: 4px 18px;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 6%, transparent);
+  font-size: 13px;
+  color: var(--color-ink-dim);
+}
+.pj-lr.head {
+  min-height: 0;
+  padding: 8px 18px 4px;
+  border: 0;
+  font-size: 12.5px;
+  color: var(--color-ink-faint);
+}
+.pj-lr.sel {
+  background: color-mix(in srgb, var(--color-plasma) 12%, transparent);
+}
+.pj-lateness {
+  height: 8px;
+}
+.pj-lateness > i {
+  display: block;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 4px;
+  background: var(--color-flare);
+}
+.pj-check {
+  position: relative;
+  z-index: 1;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--color-ink) 30%, transparent);
+}
+/* A small ring with a finger-sized target. */
+.pj-check::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+.pj-check:hover,
+.pj-check:focus-visible {
+  border-color: var(--color-plasma);
+  color: var(--color-plasma);
+}
+.pj-check.on {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--color-ink) 55%, transparent);
+  color: var(--color-panel);
+}
+
+/* ── projects ────────────────────────────────────────────────────────────── */
+.pj-segs {
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+}
+.pj-segs > a,
+.pj-segs > div {
+  display: grid;
+  gap: 3px;
+  min-width: max-content;
+  padding-right: 8px;
+}
+.pj-segs i {
+  height: 26px;
+  margin-right: -8px;
+  border-radius: 7px;
+}
+.pj-segs b {
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: 17px;
+}
+.pj-segs span {
+  font-size: 12.5px;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+.pj-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  align-items: end;
+  height: 78px;
+}
+.pj-days > div {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--color-ink-dim);
+}
+.pj-days b {
+  font-weight: 400;
+  color: var(--color-ink);
+}
+.pj-days i {
+  width: 100%;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-ink) 62%, transparent);
+}
+.pj-days .future i {
+  background: color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+.pj-prog {
+  display: grid;
+  grid-template-columns: 1fr 48px;
+  gap: 12px;
+  align-items: center;
+}
+.pj-prog > div {
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent);
+}
+.pj-prog i {
+  display: block;
+  height: 100%;
+  border-radius: 7px;
+}
+.pj-prog b {
+  font-family: var(--font-display);
+  font-size: 20px;
+  text-align: right;
+  color: var(--color-ink);
+}
+.pj-next {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
+  font-size: 13px;
+  color: var(--color-ink-faint);
+}
+.pj-next > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+/* ── all projects on one timeline ────────────────────────────────────────── */
+.pj-tl {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.pj-tl .ax,
+.pj-tl .ln {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+.pj-tl .ax {
+  height: 38px;
+  align-items: center;
+}
+.pj-tl .ln {
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 8%, transparent);
+}
+.pj-tl .pj-axis > span {
+  transform: translateX(-50%);
+}
+.pj-tl .days {
+  position: absolute;
+  inset: 38px 0 0 220px;
+  pointer-events: none;
+}
+.pj-tl .days > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--color-ink) 4.5%, transparent);
+}
+.pj-tl .days > .today {
+  width: 1.5px;
+  background: var(--color-plasma);
+}
+.pj-tl .who {
+  padding: 9px 14px 9px 16px;
+  min-width: 0;
+}
+.pj-tl .who a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--color-ink);
+}
+.pj-tl .who p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--color-ink-dim);
+}
+.pj-tl .lane {
+  position: relative;
+  min-width: 0;
+}
+.pj-tl .sum {
+  position: absolute;
+  top: 8px;
+  height: 18px;
+  overflow: hidden;
+  padding: 0 9px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+.pj-dia {
+  position: absolute;
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.pj-tl .it {
+  position: absolute;
+  height: 28px;
+  overflow: hidden;
+  padding: 0 9px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 26px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-ink);
+}
+.pj-tl .it.late {
+  border: 1.5px solid var(--color-flare);
+}
+.pj-tl .more {
+  position: absolute;
+  left: 4px;
+  font-size: 12.5px;
+  color: var(--color-ink-dim);
+}
+
+/* ── cycles ──────────────────────────────────────────────────────────────── */
+.pj-weeks {
+  position: relative;
+  display: grid;
+  gap: 22px;
+  align-items: end;
+  height: 275px;
+  padding: 0 6px;
+}
+.pj-weeks > button {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  border-radius: 8px;
+}
+.pj-weeks b {
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--color-ink);
+}
+.pj-weeks button > i {
+  width: 100%;
+  border-radius: 8px 8px 3px 3px;
+}
+.pj-weeks button > span {
+  font-size: 12.5px;
+  line-height: 22px;
+  color: var(--color-ink-dim);
+  white-space: nowrap;
+}
+.pj-weeks button.on > span {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.pj-weeks > u {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  border-top: 1.5px dashed var(--color-ink);
+  pointer-events: none;
+}
+.pj-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--color-ink-dim);
+}
+.pj-legend > u {
+  width: 20px;
+  border-top: 1.5px dashed var(--color-ink);
+}
+.pj-legend > i {
+  width: 11px;
+  height: 11px;
+  margin-left: 10px;
+  border-radius: 3px;
+  background: var(--color-flare);
+}
+
+/* ── modules ─────────────────────────────────────────────────────────────── */
+.pj-mod {
+  position: relative;
+  display: grid;
+  grid-template-columns: 230px 40px minmax(0, 1fr) 92px 82px;
+  gap: 16px;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 18px;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 6%, transparent);
+  font-size: 13px;
+  color: var(--color-ink-dim);
+}
+.pj-mod.head {
+  border: 0;
+  font-size: 12.5px;
+  color: var(--color-ink-faint);
+}
+.pj-mod .pj-track {
+  height: 34px;
+}
+.pj-mod .pj-span {
+  top: 10px;
+}
+.pj-mod .pj-over {
+  top: 16px;
+}
+.pj-mod .pj-track > u {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 1px;
+  background: var(--color-plasma);
+}
+.pj-mod > .pj-btn {
+  justify-self: end;
+}
+/* The day field needs more than its column; it grows over the empty end of the bar. */
+.pj-mod > .pj-date {
+  position: relative;
+  z-index: 1;
+  width: 124px;
+  justify-self: end;
+}
+.pj-date {
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 16%, transparent);
+  border-radius: 8px;
+  background: var(--color-raise);
+  font-size: 12.5px;
+  color: var(--color-ink);
+}
+.pj-group {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 11px 18px 5px;
+  font-size: 12.5px;
+  color: var(--color-ink-faint);
+}
+.pj-group > b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.pj-group > b.pj-late {
+  color: var(--color-flare);
+}
+
+/* ── milestones ──────────────────────────────────────────────────────────── */
+.pj-path {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(150px, 1fr);
+  overflow-x: auto;
+  padding: 18px 20px;
+  border-radius: 16px;
+}
+.pj-path > button {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--color-ink);
+}
+.pj-path b {
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+.pj-path small {
+  font-size: 12.5px;
+  color: var(--color-ink-faint);
+}
+.pj-path .rail {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin-bottom: 8px;
+}
+.pj-path .rail > i {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 3px solid color-mix(in srgb, var(--color-ink) 25%, transparent);
+  border-radius: 50%;
+}
+.pj-path .rail > u {
+  flex: 1;
+  height: 3px;
+  background: color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+.pj-path .done .rail > i {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+}
+.pj-path .done .rail > u {
+  background: var(--color-ink);
+}
+.pj-path .now .rail > i {
+  border-color: var(--color-flare);
+}
+.pj-path .now.ok .rail > i {
+  border-color: var(--color-plasma);
+}
+.pj-path > :last-child .rail > u {
+  visibility: hidden;
+}
+.pj-part {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 58px;
+  gap: 14px;
+  align-items: center;
+  min-height: 30px;
+  font-size: 13.5px;
+  line-height: 1.3;
+  color: var(--color-ink);
+}
+.pj-part > span:last-child {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-ink-dim);
+  text-align: right;
+}
+
+/* ── docs and decisions ──────────────────────────────────────────────────── */
+.pj-doc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: baseline;
+  width: calc(100% - 12px);
+  margin: 0 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--color-ink);
+}
+.pj-doc > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pj-doc > span:last-child {
+  font-size: 12px;
+  color: var(--color-ink-dim);
+}
+.pj-doc:hover {
+  background: color-mix(in srgb, var(--color-ink) 4%, transparent);
+}
+.pj-doc[aria-current="true"] {
+  background: color-mix(in srgb, var(--color-plasma) 12%, transparent);
+}
+.pj-dec {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 14px;
+  gap: 24px;
+  width: 100%;
+  padding: 10px 18px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--color-ink);
+}
+.pj-dec > span,
+.pj-dec > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pj-dec > span {
+  color: var(--color-ink-dim);
+}
+.pj-dec > b {
+  font-weight: 600;
+}
+.pj-dec:hover > span {
+  color: var(--color-ink);
+}
+.pj-dec-more {
+  display: grid;
+  gap: 8px;
+  margin-left: calc((100% - 98px) * 0.535 + 42px);
+  padding: 0 56px 14px 0;
+}
+.pj-dec-more > p {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--color-ink);
+}
+.pj-dec[aria-expanded="true"] > span {
+  white-space: normal;
+  color: var(--color-ink);
+}
+
+/* ── narrower windows and phones ─────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .pj-doors {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pj-lr {
+    grid-template-columns: 18px minmax(0, 1fr) 90px 80px 84px;
+  }
+  .pj-mod {
+    grid-template-columns: 170px 32px minmax(0, 1fr) 88px 78px;
+    gap: 12px;
+  }
+}
+@media (max-width: 767px) {
+  .pj-doors {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pj-big {
+    font-size: 48px;
+  }
+  .pj-plan,
+  .pj-card .pj-plan {
+    --name: 128px;
+  }
+  .pj-pn {
+    padding: 0 8px 0 12px;
+  }
+  .pj-pn > span,
+  .pj-over-n,
+  .pj-lateness {
+    display: none;
+  }
+  .pj-axis > .alt {
+    display: none;
+  }
+  .pj-segs {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .pj-segs > a,
+  .pj-segs > div {
+    padding-right: 4px;
+  }
+  .pj-segs i {
+    margin-right: -4px;
+  }
+  .pj-segs span {
+    font-size: 11.5px;
+  }
+  .pj-pg {
+    padding-right: 10px;
+  }
+  .pj-grid {
+    right: 10px;
+  }
+  .pj-lr {
+    grid-template-columns: 18px minmax(0, 1fr) auto auto;
+    gap: 10px;
+    padding: 4px 12px;
+  }
+  .pj-mod {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 4px 12px;
+  }
+  .pj-mod > .pj-track,
+  .pj-mod > .open,
+  .pj-mod.head {
+    display: none;
+  }
+  .pj-tl .ax,
+  .pj-tl .ln {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+  .pj-tl .days {
+    left: 104px;
+  }
+  .pj-tl .who {
+    padding: 9px 8px 9px 12px;
+  }
+  .pj-weeks {
+    gap: 10px;
+  }
+  .pj-dec {
+    grid-template-columns: minmax(0, 1fr) 14px;
+    gap: 2px 12px;
+    padding: 10px 12px;
+  }
+  .pj-dec > b {
+    grid-row: 2;
+  }
+  .pj-part {
+    grid-template-columns: minmax(0, 1fr) 70px 52px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pj-step,
+  .pj-btn {
+    transition: none;
+  }
+  dialog.pj-side[open] {
+    animation: none;
+  }
+}
+
+/* Title line and tab row */
+/* The page's title stands in the top bar, in place of the bar's own. */
+main:has(.pj-head) .top-title {
+  display: none;
+}
+@media (min-width: 900px) {
+  main:has(.pj-head) .top-bar {
+    height: 36px;
+  }
+  .pj-head {
+    min-height: 36px;
+    max-width: calc(100% - 350px);
+    margin-top: -52px;
+  }
+}
+.pj-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.pj-head .pj-crumb {
+  font-size: 13px;
+  color: var(--color-ink-faint);
+}
+.pj-head h1 {
+  margin-left: -4px;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--color-ink);
+}
+.pj-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--color-ink) 9%, transparent);
+}
+.pj-tabs > nav {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: auto hidden;
+}
+.pj-tabs > .wk-btn {
+  flex: none;
+  margin-bottom: 5px;
+}
+.pj-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.pj-more:hover,
+.pj-more.set {
+  color: var(--color-ink);
+  border-color: color-mix(in srgb, var(--color-ink) 32%, transparent);
+}
+.pj-more.late:hover,
+.pj-more.late.on {
+  background: var(--color-flare);
+  color: var(--color-panel);
+}
+/* The right end of a board card: gives way to the step button. */
+@media (hover: hover) {
+  .wk-card:not(:hover, :focus-within) .pj-step {
+    position: absolute;
+  }
+}
+.pj-cardend {
+  font-size: 12px;
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+}
+.pj-hi {
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-plasma) 20%, transparent);
+  color: var(--color-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.pj-hover:hover .pj-cardend,
+.pj-hover:focus-within .pj-cardend {
+  display: none;
+}
+@media (max-width: 640px) {
+  .pj-tabs {
+    flex-wrap: wrap;
+  }
+  .pj-tabs > nav {
+    flex: 1 1 100%;
+  }
+}
+
+/* Overview */
+.pj-three,
+.pj-twoone {
+  display: grid;
+  gap: 14px;
+  align-items: stretch;
+}
+.pj-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pj-three .pj-big {
+  font-size: 52px;
+}
+.pj-twoone {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+button.pj-card {
+  text-align: left;
+}
+@media (max-width: 1100px) {
+  .pj-twoone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 720px) {
+  .pj-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Colour choice and what the side panel does with the cards inside it */
+.pj-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+.pj-swatches > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 13px;
+}
+.pj-swatches > button:hover {
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+}
+.pj-swatches > button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--color-ink) 45%, transparent);
+}
+.pj-swatches i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.pj-side .glass {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.pj-side .glass::before,
+.pj-side .glass::after {
+  display: none;
+}

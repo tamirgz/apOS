@@ -46,6 +46,14 @@ export interface AiToolContext {
    * beside the result and clear them after each call; other callers ignore them.
    */
   notices?: string[];
+  /**
+   * The caller reads replies as text: leave out empty fields and raw ids, and
+   * give older comments as one line each (see core/ai/compact.ts). Unset for
+   * scripts and in-app agents, which get every field.
+   */
+  compact?: boolean;
+  /** The folder the caller works in, when this process serves callers from several. */
+  callerCwd?: string;
   /** Processed-items ledger, available to agent runs for idempotency. */
   ledger?: {
     has(itemKey: string): Promise<boolean>;

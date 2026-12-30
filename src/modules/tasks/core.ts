@@ -187,12 +187,16 @@ export async function findByIdentifier(db: Db, identifier: string): Promise<Task
       .where(and(isNull(tasks.projectRef), eq(tasks.number, id.number)));
     return t ?? null;
   }
-  const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.key, id.key));
-  if (!p) return null;
+  // One query, not project-then-item: every tool call that names an item starts here.
   const [t] = await db
     .select()
     .from(tasks)
-    .where(and(eq(tasks.projectRef, `projects:${p.id}`), eq(tasks.number, id.number)));
+    .where(
+      and(
+        eq(tasks.projectRef, sql`(select 'projects:' || p.id from ${projects} p where p.key = ${id.key})`),
+        eq(tasks.number, id.number),
+      ),
+    );
   return t ?? null;
 }
 
@@ -399,7 +403,8 @@ export async function createWorkItem(
 /**
  * Apply a patch. Every change bumps `version`. With `ifVersion`, the write
  * lands only if the item is still at that version — otherwise nothing changes
- * and the caller gets `{ error: "conflict", current }`.
+ * and the caller gets `{ error: "conflict", current }`. A caller that has just
+ * read the item passes the row as `cur`, which saves reading it again.
  */
 export async function updateWorkItem(db: Db, id: string, patch: WorkItemPatch, actor: Actor): Promise<WorkItem | null>;
 export async function updateWorkItem(
@@ -407,16 +412,16 @@ export async function updateWorkItem(
   id: string,
   patch: WorkItemPatch,
   actor: Actor,
-  opts: { ifVersion?: number },
+  opts: { ifVersion?: number; cur?: Task },
 ): Promise<WorkItem | WorkItemConflict | null>;
 export async function updateWorkItem(
   db: Db,
   id: string,
   patch: WorkItemPatch,
   actor: Actor,
-  opts: { ifVersion?: number } = {},
+  opts: { ifVersion?: number; cur?: Task } = {},
 ): Promise<WorkItem | WorkItemConflict | null> {
-  const [cur] = await db.select().from(tasks).where(eq(tasks.id, id));
+  const cur = opts.cur ?? (await db.select().from(tasks).where(eq(tasks.id, id)))[0];
   if (!cur) return null;
   const { ifVersion } = opts;
   const conflict = async (row: Task): Promise<WorkItemConflict> => ({
@@ -479,7 +484,9 @@ export async function updateWorkItem(
     return now && ifVersion !== undefined ? conflict(now) : null;
   }
 
-  if (changed.length) {
+  // History and the module's status don't wait for each other.
+  const logged = async () => {
+    if (!changed.length) return;
     const rows = await Promise.all(
       changed.map(async (field) => ({
         taskId: id,
@@ -492,11 +499,13 @@ export async function updateWorkItem(
       })),
     );
     await db.insert(taskActivity).values(rows);
-  }
-  if (changed.includes("status") || changed.includes("featureRef")) {
+  };
+  const synced = async () => {
+    if (!changed.includes("status") && !changed.includes("featureRef")) return;
     await syncFeatureStatus(db, cur.featureRef);
     if (row.featureRef !== cur.featureRef) await syncFeatureStatus(db, row.featureRef);
-  }
+  };
+  await Promise.all([logged(), synced()]);
   return (await withIdentifiers(db, [row]))[0];
 }
 
@@ -515,15 +524,17 @@ export const activeClaim = (t: Pick<Task, "claimedBy" | "claimExpiresAt">, now =
  * Claim an item for `ttlMinutes`: one worker at a time. Taking it moves a todo
  * item to doing. The holder re-claiming extends the claim; anyone else gets
  * `{ error: "claimed", by, until }` until it's released or expires. The check
- * is in the UPDATE, so two claimers racing can't both win.
+ * is in the UPDATE, so two claimers racing can't both win. With `todoOnly` the
+ * item must still be a todo nobody holds, or the answer is null (tasks.next).
  */
 export async function claimWorkItem(
   db: Db,
   id: string,
   actor: Actor,
   ttlMinutes = 60,
+  opts: { cur?: Task; todoOnly?: boolean } = {},
 ): Promise<WorkItem | WorkItemClaimed | null> {
-  const [cur] = await db.select().from(tasks).where(eq(tasks.id, id));
+  const cur = opts.cur ?? (await db.select().from(tasks).where(eq(tasks.id, id)))[0];
   if (!cur) return null;
   const now = new Date();
   const until = new Date(now.getTime() + ttlMinutes * 60_000);
@@ -539,10 +550,12 @@ export async function claimWorkItem(
     .where(
       and(
         eq(tasks.id, id),
-        or(isNull(tasks.claimedBy), eq(tasks.claimedBy, actor), lt(tasks.claimExpiresAt, now)),
+        or(isNull(tasks.claimedBy), opts.todoOnly ? undefined : eq(tasks.claimedBy, actor), lt(tasks.claimExpiresAt, now)),
+        opts.todoOnly ? eq(tasks.status, "todo") : undefined,
       ),
     )
     .returning();
+  if (!row && opts.todoOnly) return null;
   if (!row) {
     const [held] = await db.select().from(tasks).where(eq(tasks.id, id));
     const c = held && activeClaim(held, now);
@@ -562,9 +575,11 @@ export async function claimWorkItem(
       fromValue: await displayValue(db, "status", cur.status),
       toValue: await displayValue(db, "status", row.status),
     });
-    await syncFeatureStatus(db, row.featureRef);
   }
-  if (log.length) await db.insert(taskActivity).values(log);
+  await Promise.all([
+    log.length ? db.insert(taskActivity).values(log) : null,
+    row.status !== cur.status ? syncFeatureStatus(db, row.featureRef) : null,
+  ]);
   return (await withIdentifiers(db, [row]))[0];
 }
 
@@ -624,8 +639,10 @@ export async function expireClaims(db: Db): Promise<number> {
 export async function addComment(db: Db, taskId: string, body: string, actor: Actor) {
   const text = body.trim();
   if (!text) throw new Error("Comment is empty");
-  const [row] = await db.insert(taskActivity).values({ taskId, actor, kind: "comment", body: text }).returning();
-  await db.update(tasks).set({ updatedAt: new Date() }).where(eq(tasks.id, taskId));
+  const [[row]] = await Promise.all([
+    db.insert(taskActivity).values({ taskId, actor, kind: "comment", body: text }).returning(),
+    db.update(tasks).set({ updatedAt: new Date() }).where(eq(tasks.id, taskId)),
+  ]);
   return row;
 }
 

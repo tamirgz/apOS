@@ -16,6 +16,7 @@ import {
   workViews,
 } from "./schema";
 import { attachmentTools } from "./attachment-tools";
+import { briefTools } from "./brief";
 import { feedTools } from "./feed-tools";
 import { milestoneTools } from "./milestone-tools";
 import { planningTools } from "./planning-tools";
@@ -25,7 +26,7 @@ import { workJobs } from "./jobs";
 export const tasksServerManifest: ModuleServerManifest = {
   id: "tasks",
   schema: { tasks, workCounters, taskActivity, taskAttachments, cycles, taskRelations, taskLinks, workViews, milestones, milestoneCapabilities, milestoneContent, workEvents, webhooks, workRuns },
-  aiTools: [...taskTools, ...attachmentTools, ...planningTools, ...milestoneTools, ...feedTools],
+  aiTools: [...taskTools, ...attachmentTools, ...planningTools, ...milestoneTools, ...feedTools, ...briefTools],
   jobs: workJobs,
   agentTemplates: [
     {

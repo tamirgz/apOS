@@ -236,6 +236,15 @@ release. A session that is already open keeps the code it started with.
 - With no release yet, the tools run the working tree, as before.
 - The MCP server reports what it runs as its version: `1.1.0+<sha12>` or `1.1.0+live`.
 
+**One process answers the CLI's calls.** The first `scripts/apos.sh` call of a release starts
+`scripts/apos-daemon.mts`; later calls reach it over a socket in `~/.aios/run` that only your
+user can open. It takes 5 calls at a time over at most 6 database connections, and leaves after
+10 idle minutes. A new release gets its own process at the next call. When it can't be reached, the call
+runs in a process of its own, as before.
+
+- `APOS_DAEMON=0` always runs the call in its own process. `APOS_DAEMON=1` uses the kept one for the working tree too.
+- `~/.aios/logs/tool-calls.jsonl` has one line per agent tool call: tool, time, sizes and outcome, never the content. `APOS_CALL_LOG=off` turns it off.
+
 **Worktrees.** Give each worktree its own `node_modules`: a symlink to the live
 checkout's makes `pnpm build` fail (Turbopack: *"Symlink [project]/node_modules
 is invalid, it points out of the filesystem root"*), and the gate refuses it.

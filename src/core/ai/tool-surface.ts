@@ -6,7 +6,7 @@
 
 /** The work-tracker surface: everything under tasks./cycles./modules./milestones./attachments./docs./decisions., plus project basics. */
 export const EXPOSED = (name: string) =>
-  /^(tasks|cycles|modules|milestones|attachments|docs|decisions|webhooks|runs)\./.test(name) || ["projects.list", "projects.find", "projects.create", "projects.setRepo", "projects.setStatus"].includes(name);
+  /^(tasks|cycles|modules|milestones|attachments|docs|decisions|webhooks|runs)\./.test(name) || ["projects.list", "projects.find", "projects.brief", "projects.create", "projects.setRepo", "projects.setStatus"].includes(name);
 
 const clean = (s: string | undefined) => (s ?? "").trim().replace(/[^\w.@/-]+/g, "-").slice(0, 40);
 

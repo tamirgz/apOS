@@ -591,6 +591,9 @@ dialog.pj-side::backdrop {
 .pj-tl .ln {
   border-top: 1px solid color-mix(in srgb, var(--color-ink) 8%, transparent);
 }
+.pj-tl .pj-axis > span {
+  transform: translateX(-50%);
+}
 .pj-tl .days {
   position: absolute;
   inset: 38px 0 0 220px;

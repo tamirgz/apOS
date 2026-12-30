@@ -58,8 +58,9 @@ export function nextStep(s: TaskStatus): { label: string; to: TaskStatus } | nul
   return null;
 }
 
+type Pressing = Pick<WorkItem, "status" | "priority" | "dueAt" | "sortOrder">;
 /** Most pressing first: in progress, then late, then priority, then the earlier date. */
-export const byPressing = (now: number) => (a: WorkItem, b: WorkItem) =>
+export const byPressing = (now: number) => (a: Pressing, b: Pressing) =>
   +isActive(b) - +isActive(a) ||
   +isLate(b, now) - +isLate(a, now) ||
   PRIORITY_META[a.priority].rank - PRIORITY_META[b.priority].rank ||

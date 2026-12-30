@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+import { useWorkRefresh } from "./work-live";
 import { Download, Loader2, X } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { errorText, failed } from "@/core/ui/feedback";
@@ -18,7 +18,7 @@ type State = Awaited<ReturnType<typeof planeImportState>>;
  * progress it writes.
  */
 export function PlaneImport({ onClose }: { onClose: () => void }) {
-  const router = useRouter();
+  const refresh = useWorkRefresh();
   const [state, setState] = useState<State | null>(null);
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export function PlaneImport({ onClose }: { onClose: () => void }) {
           if (!alive) return;
           setState(s);
           if (s.status?.state === "running") timer = setTimeout(tick, 2000);
-          else if (s.status?.mode === "import" && s.status.state === "done") router.refresh();
+          else if (s.status?.mode === "import" && s.status.state === "done") refresh();
         },
         (e) => alive && failed("Couldn't read the Plane import status", errorText(e)),
       );
@@ -45,7 +45,7 @@ export function PlaneImport({ onClose }: { onClose: () => void }) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [router, running]);
+  }, [refresh, running]);
 
   const plan = status?.mode === "preview" && status.state === "done" ? (status.plan ?? []) : null;
   const importable = plan?.filter((p) => !p.archived) ?? [];

@@ -218,3 +218,16 @@ export async function presentDecisions(db: Db, rows: ProjectDecision[]) {
 }
 
 export type DecisionView = Awaited<ReturnType<typeof presentDecisions>>[number];
+
+/** How many decisions stand, and a value that changes whenever the project's list does. */
+export async function decisionsStamp(dbc: Db, projectId: string) {
+  const [row] = await dbc
+    .select({
+      count: sql<number>`count(*) filter (where ${projectDecisions.supersededBy} is null)::int`,
+      total: sql<number>`count(*)::int`,
+      latest: sql<string | null>`max(${projectDecisions.updatedAt})::text`,
+    })
+    .from(projectDecisions)
+    .where(and(eq(projectDecisions.projectId, projectId), isNull(projectDecisions.deletedAt)));
+  return { count: row.count, stamp: `${row.total}:${row.count}:${row.latest ?? ""}` };
+}

@@ -46,7 +46,7 @@ import {
   unrelateTask,
   updateTask,
 } from "../actions";
-import type { AcceptanceInput, WorkItemPatch } from "../core";
+import type { AcceptanceInput, WorkItem, WorkItemPatch } from "../core";
 import { CriteriaList } from "./CriteriaList";
 import { AttachButton, AttachmentList, Lightbox } from "./Attachments";
 import { TASK_PRIORITIES, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../constants";
@@ -54,6 +54,14 @@ import type { TaskAttachment } from "../schema";
 import { ESTIMATES, PRIORITY_META, RELATION_SIDE_LABEL, STATUS_META, displayTitle, plainTitle, type RelationSide } from "../states";
 import type { WorkProject } from "../queries";
 import { LabelPill, PriorityGlyph, StateGlyph, Who, branchName, claimantName, dueTone, isClosed, liveClaim, splitTitle } from "./work-ui";
+
+const isItem = (v: unknown): v is WorkItem => !!v && typeof v === "object" && "identifier" in v && "updatedAt" in v;
+
+/** The fields of an edit the drawer can show before the server answers: those stored exactly as sent. */
+function shownNow({ status, priority, dueAt, startAt, estimate, cycleId, featureRef }: WorkItemPatch): Partial<WorkItem> {
+  const now = { status, priority, dueAt, startAt, estimate, cycleId, featureRef };
+  return Object.fromEntries(Object.entries(now).filter(([, v]) => v !== undefined));
+}
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadWorkItem>>>;
 
@@ -132,6 +140,7 @@ export function WorkItemDetail({
   id,
   projects,
   onChanged,
+  onSaved,
   onOpenItem,
   onDeleted,
   onClose,
@@ -142,6 +151,8 @@ export function WorkItemDetail({
   projects: WorkProject[];
   /** Called after any write so the host view can refresh its list. */
   onChanged?: () => void;
+  /** An item as the server just saved it, before the reloads: this one, or a sub-item. */
+  onSaved?: (item: WorkItem) => void;
   /** Navigate to another item (sub-item / parent) inside the same host. */
   onOpenItem?: (id: string) => void;
   onDeleted?: () => void;
@@ -180,9 +191,14 @@ export function WorkItemDetail({
       setNotes(d.item.notes ?? "");
     }
   }, []);
+  // Two quick edits: only the last one's reload may land, or the first would undo it on screen.
+  const latest = useRef(0);
+  const acts = useRef(0);
   const reload = useCallback(async () => {
+    const turn = ++latest.current;
     try {
-      apply(await loadWorkItem(id));
+      const fresh = await loadWorkItem(id);
+      if (turn === latest.current) apply(fresh);
     } catch (e) {
       failed("Couldn't reload the work item", errorText(e));
     }
@@ -214,23 +230,33 @@ export function WorkItemDetail({
     el.style.height = `${Math.max(el.scrollHeight, 120)}px`;
   }, [notes, data, editingNotes]);
 
-  const save = (patch: WorkItemPatch, saved?: string) => act(() => updateTask(id, patch), saved);
+  const save = (patch: WorkItemPatch, saved?: string) => {
+    const now = shownNow(patch);
+    setData((d) => (d ? { ...d, item: { ...d.item, ...now } } : d));
+    act(() => updateTask(id, patch, { quiet: true }), saved);
+  };
   /**
    * Any write: run it, surface a readable error, reload the item, tell the host.
    * `saved` confirms a write the page doesn't visibly reflect (a blur-save).
    */
   function act(fn: () => Promise<unknown>, saved?: string) {
+    const turn = ++acts.current;
+    latest.current++;
     start(async () => {
       setError(null);
       try {
-        const err = resultError(await fn());
+        const result = await fn();
+        const err = resultError(result);
         if (err) setError(err);
-        else if (saved) done(saved);
+        else {
+          if (isItem(result)) onSaved?.(result);
+          if (saved) done(saved);
+        }
       } catch (e) {
         setError(errorText(e));
       }
-      await reload();
       onChanged?.();
+      if (turn === acts.current) await reload();
     });
   }
 
@@ -392,7 +418,7 @@ export function WorkItemDetail({
             </span>
             <button
               type="button"
-              onClick={() => act(() => releaseTaskClaim(id), "Claim released")}
+              onClick={() => act(() => releaseTaskClaim(id, { quiet: true }), "Claim released")}
               className="ml-auto shrink-0 text-[12px] text-ink-dim hover:text-ink"
             >
               Release
@@ -641,7 +667,7 @@ export function WorkItemDetail({
               <input
                 type="checkbox"
                 checked={cDone}
-                onChange={() => act(() => updateTask(c.id, { status: cDone ? "todo" : "done" }))}
+                onChange={() => act(() => updateTask(c.id, { status: cDone ? "todo" : "done" }, { quiet: true }))}
                 aria-label={cDone ? `Reopen ${c.identifier}` : `Complete ${c.identifier}`}
                 className="size-3.5 shrink-0 accent-[var(--color-plasma)]"
               />
@@ -658,11 +684,12 @@ export function WorkItemDetail({
             const t = subTitle.trim();
             if (!t) return;
             start(async () => {
-              const r = await runAction(() => createTask({ title: t, parentId: item.id }), { failed: "Couldn't add the sub-item" });
+              const r = await runAction(() => createTask({ title: t, parentId: item.id }, { quiet: true }), { failed: "Couldn't add the sub-item" });
               if (!r.ok) return;
               setSubTitle("");
-              await reload();
+              onSaved?.(r.value);
               onChanged?.();
+              await reload();
             });
           }}
           className="flex items-center gap-2 py-[3px]"
@@ -708,7 +735,7 @@ export function WorkItemDetail({
               </button>
               <button
                 type="button"
-                onClick={() => act(() => unrelateTask(rel.id))}
+                onClick={() => act(() => unrelateTask(rel.id, { quiet: true }))}
                 aria-label="Remove relation"
                 className="rounded p-0.5 text-ink-faint opacity-0 transition hover:text-flare group-hover:opacity-100 focus:opacity-100"
               >
@@ -750,7 +777,7 @@ export function WorkItemDetail({
               e.preventDefault();
               if (!relTarget.trim()) return;
               act(async () => {
-                const r = await relateTask(item.id, relSide, relTarget);
+                const r = await relateTask(item.id, relSide, relTarget, { quiet: true });
                 if (r.ok) {
                   setRelTarget("");
                   setRelating(false);
@@ -957,7 +984,7 @@ export function WorkItemDetail({
           disabled={pending}
           onClick={() =>
             act(async () => {
-              await delegateTask(item.id, delegateNote);
+              await delegateTask(item.id, delegateNote, { quiet: true });
               setDelegating(false);
               setDelegateNote("");
             })
@@ -985,7 +1012,7 @@ export function WorkItemDetail({
           return;
         }
         start(async () => {
-          const r = await runAction(() => deleteTask(item.id), { failed: "Couldn't delete the work item" });
+          const r = await runAction(() => deleteTask(item.id, { quiet: true }), { failed: "Couldn't delete the work item" });
           if (!r.ok) return;
           onChanged?.();
           onDeleted?.();

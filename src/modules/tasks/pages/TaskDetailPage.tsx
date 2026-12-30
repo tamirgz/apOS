@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import type { ModuleRouteProps } from "@/core/modules/types.server";
 import { db } from "@/core/db/client";
 import { findByIdentifier } from "../core";
-import { loadWorkData } from "../queries";
+import { listWorkProjects } from "../queries";
 import { WorkItemPage } from "../components/WorkItemPage";
 
 /**
@@ -14,8 +14,10 @@ import { WorkItemPage } from "../components/WorkItemPage";
 export async function TaskDetailPage({ params }: ModuleRouteProps) {
   const [raw] = params;
   const ref = decodeURIComponent(raw ?? "");
-  const id = /^[0-9a-f-]{36}$/i.test(ref) ? ref : (await findByIdentifier(db, ref))?.id;
-  const { projects } = await loadWorkData();
+  const [id, projects] = await Promise.all([
+    /^[0-9a-f-]{36}$/i.test(ref) ? ref : findByIdentifier(db, ref).then((t) => t?.id),
+    listWorkProjects(),
+  ]);
 
   return (
     <div className="max-w-2xl lg:max-w-6xl">

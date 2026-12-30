@@ -44,11 +44,12 @@ function releaseStream() {
  * relevant channels fire (debounced — transcripts can NOTIFY very often).
  * `delayMs` widens the debounce for channels that fire in bursts (an agent
  * updating a dozen work items) on pages that are costly to re-render.
+ * `refresh: false` only calls `onEvent`, for a page that schedules its own reload.
  */
 export function useLiveEvents(
   channels: string[],
   onEvent?: (channel: string, payload: string) => void,
-  { delayMs = 350 }: { delayMs?: number } = {},
+  { delayMs = 350, refresh = true }: { delayMs?: number; refresh?: boolean } = {},
 ) {
   const router = useRouter();
   const onEventRef = useRef(onEvent);
@@ -67,6 +68,7 @@ export function useLiveEvents(
     const listener: Listener = (channel, payload) => {
       if (!wanted.has(channel)) return;
       onEventRef.current?.(channel, payload);
+      if (!refresh) return;
       if (refreshTimer) clearTimeout(refreshTimer);
       // Refresh INSIDE a transition. A bare router.refresh() re-suspends the
       // whole route segment, so React drops to the nearest Suspense fallback —
@@ -86,5 +88,5 @@ export function useLiveEvents(
       listeners.delete(listener);
       releaseStream();
     };
-  }, [channelsKey, router, delayMs]);
+  }, [channelsKey, router, delayMs, refresh]);
 }

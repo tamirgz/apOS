@@ -1,6 +1,6 @@
 "use server";
 
-import { asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { asc, eq, inArray, isNull, or, sql as q } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, sql } from "@/core/db/client";
 import { getSetting, setSetting } from "@/core/app-settings";
@@ -28,7 +28,15 @@ import { actualsFor, listRuns } from "./runs";
 import { PLANE_STATUS_KEY, type PlaneImportStatus } from "./plane/import";
 import { cycles, tasks, workViews, type TaskStatus, type WorkViewFilters } from "./schema";
 
-function revalidateWork(projectRef?: string | null) {
+/**
+ * `quiet`: the page making the write updates itself (it patches the item and
+ * reloads its data once), so the action answers with its result only, instead
+ * of re-rendering the whole page into the reply first.
+ */
+type Quiet = { quiet?: boolean };
+
+function revalidateWork(projectRef?: string | null, opts?: Quiet) {
+  if (opts?.quiet) return;
   revalidatePath("/");
   revalidatePath("/m/tasks");
   if (projectRef?.startsWith("projects:")) revalidatePath(`/m/projects/${projectRef.slice(9)}`);
@@ -38,10 +46,10 @@ export async function listTasks(status?: TaskStatus) {
   return listWorkItems(db, { statuses: status ? [status] : undefined });
 }
 
-export async function createTask(input: WorkItemInput) {
+export async function createTask(input: WorkItemInput, opts?: Quiet) {
   const item = await createWorkItem(db, input, "user");
   recordUsage("work.create", { entityRef: `tasks:${item.id}` });
-  revalidateWork(item.projectRef);
+  revalidateWork(item.projectRef, opts);
   return item;
 }
 
@@ -52,28 +60,28 @@ export async function setTaskStatus(id: string, status: TaskStatus) {
 }
 
 /** Board drag: new column and/or position in one write. */
-export async function moveTask(id: string, status: TaskStatus, sortOrder: number) {
+export async function moveTask(id: string, status: TaskStatus, sortOrder: number, opts?: Quiet) {
   const item = await updateWorkItem(db, id, { status, sortOrder }, "user");
-  revalidateWork(item?.projectRef);
+  revalidateWork(item?.projectRef, opts);
   return item;
 }
 
-export async function updateTask(id: string, patch: WorkItemPatch) {
+export async function updateTask(id: string, patch: WorkItemPatch, opts?: Quiet) {
   const item = await updateWorkItem(db, id, patch, "user");
-  revalidateWork(item?.projectRef);
+  revalidateWork(item?.projectRef, opts);
   return item;
 }
 
 /** The user can release any claim — an agent that died mid-task, say. */
-export async function releaseTaskClaim(id: string) {
+export async function releaseTaskClaim(id: string, opts?: Quiet) {
   const item = await releaseWorkItem(db, id, "user", { force: true });
-  revalidateWork(item && !("error" in item) ? item.projectRef : null);
+  revalidateWork(item && !("error" in item) ? item.projectRef : null, opts);
   return item;
 }
 
-export async function deleteTask(id: string) {
+export async function deleteTask(id: string, opts?: Quiet) {
   await deleteWorkItem(db, id, "user");
-  revalidateWork();
+  revalidateWork(null, opts);
 }
 
 export async function deleteDoneTasks() {
@@ -84,28 +92,31 @@ export async function deleteDoneTasks() {
 
 /** Drawer payload: the item, its parent, sub-items, history and the project's features. */
 export async function loadWorkItem(id: string) {
-  const data = await getWorkItem(db, id);
+  // Everything at once: the item's project is found by subquery rather than
+  // after the item has loaded (each extra step is a round trip to the remote DB).
+  const projectRef = q`(select t.project_ref from tasks t where t.id = ${id})`;
+  const [data, projectFeatures, cycleRows, actuals, { runs }] = await Promise.all([
+    getWorkItem(db, id),
+    db
+      .select({ id: features.id, name: features.name, status: features.status })
+      .from(features)
+      .where(q`'projects:' || ${features.projectId} = ${projectRef}`)
+      .orderBy(asc(features.sortOrder)),
+    // Cycles you can plan into: this project's + cross-project ones, not finished
+    // (plus the item's own, so a completed cycle still shows its name).
+    db
+      .select({ id: cycles.id, name: cycles.name, startsAt: cycles.startsAt, endsAt: cycles.endsAt })
+      .from(cycles)
+      .where(or(isNull(cycles.projectId), q`'projects:' || ${cycles.projectId} = ${projectRef}`))
+      .orderBy(asc(cycles.startsAt)),
+    actualsFor(db, [id]),
+    listRuns(db, { taskId: id, limit: 5 }),
+  ]);
   if (!data) return null;
-  const projectId = data.item.projectRef?.startsWith("projects:") ? data.item.projectRef.slice(9) : null;
-  const projectFeatures = projectId
-    ? await db
-        .select({ id: features.id, name: features.name, status: features.status })
-        .from(features)
-        .where(eq(features.projectId, projectId))
-        .orderBy(asc(features.sortOrder))
-    : [];
-  // Cycles you can plan into: this project's + cross-project ones, not finished
-  // (plus the item's own, so a completed cycle still shows its name).
-  const cycleRows = await db
-    .select({ id: cycles.id, name: cycles.name, startsAt: cycles.startsAt, endsAt: cycles.endsAt })
-    .from(cycles)
-    .where(projectId ? or(isNull(cycles.projectId), eq(cycles.projectId, projectId)) : isNull(cycles.projectId))
-    .orderBy(asc(cycles.startsAt));
   const now = Date.now();
   const cycleOptions = cycleRows
     .filter((c) => c.id === data.item.cycleId || cycleStatus(c, now) !== "completed")
     .map((c) => ({ id: c.id, name: c.name, status: cycleStatus(c, now) }));
-  const [actuals, { runs }] = await Promise.all([actualsFor(db, [id]), listRuns(db, { taskId: id, limit: 5 })]);
   return { ...data, features: projectFeatures, cycles: cycleOptions, actuals: actuals.get(id) ?? null, runs };
 }
 
@@ -123,17 +134,17 @@ export async function deleteTaskAttachment(id: string) {
 // ── relations ──────────────────────────────────────────────────────────────
 
 /** Relate this item to another, typed as an identifier ("GL-4"). */
-export async function relateTask(id: string, side: RelationSide, identifier: string) {
+export async function relateTask(id: string, side: RelationSide, identifier: string, opts?: Quiet) {
   const other = await findByIdentifier(db, identifier);
   if (!other) return { ok: false as const, error: `No work item ${identifier.trim().toUpperCase()}` };
   await addRelation(db, id, side, other.id, "user");
-  revalidateWork();
+  revalidateWork(null, opts);
   return { ok: true as const };
 }
 
-export async function unrelateTask(relationId: string) {
+export async function unrelateTask(relationId: string, opts?: Quiet) {
   await removeRelation(db, relationId, "user");
-  revalidateWork();
+  revalidateWork(null, opts);
 }
 
 // ── cycles ─────────────────────────────────────────────────────────────────
@@ -178,11 +189,11 @@ export async function rollOverCycleAction(fromId: string, toId: string | null) {
 
 // ── Workbench delegation ───────────────────────────────────────────────────
 
-export async function delegateTask(id: string, extra?: string) {
+export async function delegateTask(id: string, extra?: string, opts?: Quiet) {
   const wb = await delegateWorkItem(db, id, "user", extra);
   recordUsage("work.delegate", { entityRef: `tasks:${id}` });
-  revalidateWork();
-  revalidatePath("/m/workbench");
+  revalidateWork(null, opts);
+  if (!opts?.quiet) revalidatePath("/m/workbench");
   return { id: wb.id };
 }
 

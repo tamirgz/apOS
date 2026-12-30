@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { ChevronRight, Crosshair, Diamond, Flag } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { act } from "@/core/ui/feedback";
 import { useNow } from "@/core/ui/useNow";
 import { WEEK_START, isWeekend } from "@/core/work-week";
 import { updateFeature } from "@/modules/projects/features-actions";
-import { updateTask } from "../actions";
+import { useWorkRefresh } from "./work-live";
 import type { WorkItem } from "../core";
 import { OUTLOOK_META, type Outlook } from "../milestone-scope";
 import type { WorkFeature, WorkProject } from "../queries";
@@ -98,6 +97,7 @@ export function Timeline({
   deps = [],
   selectedId = null,
   onOpen,
+  onSchedule,
   onOpenModule,
   milestones = [],
   onOpenMilestone,
@@ -110,12 +110,14 @@ export function Timeline({
   deps?: { from: string; to: string }[];
   selectedId?: string | null;
   onOpen: (id: string) => void;
+  /** Saves an item's new dates; it moves at once and goes back if this rejects. */
+  onSchedule: (id: string, dates: { startAt?: Date; dueAt?: Date }) => Promise<void>;
   onOpenModule?: (id: string) => void;
   /** Milestone targets, drawn as flagged lines across the chart. */
   milestones?: { id: string; name: string; at: number; outlook: Outlook }[];
   onOpenMilestone?: (id: string) => void;
 }) {
-  const router = useRouter();
+  const refresh = useWorkRefresh();
   const now = useNow();
   const today = dayStart(now);
   const [, startSave] = useTransition();
@@ -217,7 +219,7 @@ export function Timeline({
       late: !closedItem && span.end < today && (d != null || !point),
       title: `${t.identifier ?? ""} ${plainTitle(t.title)}`.trim(),
       save: (n) =>
-        updateTask(t.id, point ? (s != null ? { startAt: noon(n.start) } : { dueAt: noon(n.start) }) : { startAt: noon(n.start), dueAt: noon(n.end) }),
+        onSchedule(t.id, point ? (s != null ? { startAt: noon(n.start) } : { dueAt: noon(n.start) }) : { startAt: noon(n.start), dueAt: noon(n.end) }),
       open: () => onOpen(t.id),
     };
   };
@@ -387,15 +389,17 @@ export function Timeline({
       if (!delta) return;
       const next = shift(current(bar), mode, delta);
       setDrafts((p) => ({ ...p, [bar.key]: next }));
+      // Started here, not inside the transition: an item's own move must show now, not once it is saved.
+      const saving = bar.save(next);
       startSave(async () => {
-        const r = await act(() => bar.save(next), { failed: bar.module ? "Couldn't reschedule the module" : "Couldn't reschedule the item" });
+        const r = await act(() => saving, { failed: bar.module ? "Couldn't reschedule the module" : "Couldn't reschedule the item" });
         if (!r.ok)
           setDrafts((p) => {
             const rest = { ...p };
             delete rest[bar.key];
             return rest;
           });
-        router.refresh();
+        if (bar.module) refresh();
       });
     };
     window.addEventListener("pointermove", onMove);

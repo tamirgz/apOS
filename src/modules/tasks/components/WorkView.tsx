@@ -27,7 +27,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { useNow } from "@/core/ui/useNow";
-import { deleteWorkView, moveTask, saveWorkView } from "../actions";
+import { deleteWorkView, moveTask, saveWorkView, updateTask } from "../actions";
+import { unpackWork, type PackedWorkData } from "../pack";
 import type { WorkData } from "../queries";
 import type { TaskStatus, WorkView as SavedView, WorkViewFilters } from "../schema";
 import { Board, type Flags } from "./Board";
@@ -45,7 +46,8 @@ import { Timeline } from "./Timeline";
 import { WorkItemDetail } from "./WorkItemDetail";
 import { readPref, writePref } from "./prefs";
 import { isClosed } from "./work-ui";
-import { useLiveEvents } from "@/core/ui/useLiveEvents";
+import { useWorkItems } from "./useWorkItems";
+import { useSharedRefresh, WorkLiveProvider } from "./work-live";
 
 const DAY = 86_400_000;
 
@@ -164,15 +166,8 @@ const HINT: Record<ViewId, string> = {
  * of pace and risk), a view bar (Board · List · Calendar · Timeline · My work
  * with filter chips), and the item drawer docked on the right.
  */
-export function WorkView({
-  data,
-  projectId,
-  overview,
-  docs,
-  decisions,
-  head,
-}: {
-  data: WorkData;
+type WorkViewProps = {
+  data: PackedWorkData;
   projectId?: string;
   overview?: ReactNode;
   /** A project's Docs tab (durable state that isn't work) and how many it holds. */
@@ -180,17 +175,29 @@ export function WorkView({
   /** A project's Decisions tab (the user's typed decision records) and how many are current. */
   decisions?: { count: number; node: ReactNode };
   head?: WorkHead;
-}) {
+};
+
+/** Unpacks what the page sent; unchanged data keeps its identity, so a reload that changes nothing redraws nothing. */
+export function WorkView({ data: sent, ...rest }: WorkViewProps) {
+  const unpacked = useMemo(() => unpackWork(sent.packed), [sent.packed]);
+  const data = useMemo<WorkData>(() => ({ ...sent, ...unpacked }), [sent, unpacked]);
+  return <WorkSurface data={data} {...rest} />;
+}
+
+function WorkSurface({
+  data,
+  projectId,
+  overview,
+  docs,
+  decisions,
+  head,
+}: Omit<WorkViewProps, "data"> & { data: WorkData }) {
   const router = useRouter();
   // Any write to the tracker (UI, MCP, agents, jobs) refreshes progress live.
-  useLiveEvents(["work_changed"], undefined, { delayMs: 1000 });
-  // Local copy for optimistic moves; re-seeded whenever the server sends new data.
-  const [items, setItems] = useState(data.items);
-  const [seed, setSeed] = useState(data.items);
-  if (seed !== data.items) {
-    setSeed(data.items);
-    setItems(data.items);
-  }
+  const refresh = useSharedRefresh(projectId);
+  // The loaded items with this screen's own writes on top, so an edit shows at once.
+  const { items, edit, put, remove } = useWorkItems(data.items, projectId);
+  const live = useMemo<WorkData>(() => ({ ...data, items }), [data, items]);
   const now = useNow();
   const [, startMove] = useTransition();
   const { tab, moduleId, cycleId, milestoneId, go } = useWorkUrl(!!overview, !projectId, !!docs, !!decisions);
@@ -284,7 +291,6 @@ export function WorkView({
       (!inMilestone || inMilestone.has(t.id)),
   );
 
-  const refresh = useCallback(() => router.refresh(), [router]);
 
   // Saved views capture the Work-items filters + layout (not a module / cycle page's scope).
   const currentFilters: WorkViewFilters = { q, label, project, feature, cycle, milestone, layout };
@@ -301,16 +307,28 @@ export function WorkView({
   const onMove = (id: string, status: TaskStatus, sortOrder: number) => {
     // Optimistic: the card lands immediately; the server write + refresh reconcile.
     const was = items.find((t) => t.id === id);
-    setItems((prev) =>
-      prev.map((t) =>
-        t.id === id ? { ...t, status, sortOrder, completedAt: isClosed(status) ? (t.completedAt ?? new Date(now)) : null } : t,
-      ),
-    );
+    const moving = edit(id, { status, sortOrder, completedAt: isClosed(status) ? (was?.completedAt ?? new Date(now)) : null });
     startMove(async () => {
-      const r = await act(() => moveTask(id, status, sortOrder), { failed: "Couldn't move the item" });
-      if (!r.ok && was) setItems((prev) => prev.map((t) => (t.id === id ? was : t)));
+      const r = await act(() => moveTask(id, status, sortOrder, { quiet: true }), { failed: "Couldn't move the item" });
+      if (r.ok && r.value) moving.saved(r.value);
+      else moving.failed();
       refresh();
     });
+  };
+
+  /** New dates from the calendar or the timeline: shown at once, put back if the save fails. */
+  const onSchedule = async (id: string, dates: { startAt?: Date; dueAt?: Date }) => {
+    const moving = edit(id, dates);
+    try {
+      const row = await updateTask(id, dates, { quiet: true });
+      if (row) moving.saved(row);
+      else moving.failed();
+    } catch (e) {
+      moving.failed();
+      throw e;
+    } finally {
+      refresh();
+    }
   };
 
   const pickView = (v: ViewId) => {
@@ -391,9 +409,13 @@ export function WorkView({
           key={openId}
           id={openId}
           projects={data.projects}
+          onSaved={put}
           onChanged={refresh}
           onOpenItem={setOpenId}
-          onDeleted={() => setOpenId(null)}
+          onDeleted={() => {
+            remove(openId);
+            setOpenId(null);
+          }}
           onClose={() => setOpenId(null)}
           milestones={
             <ItemMilestones
@@ -411,267 +433,273 @@ export function WorkView({
   );
 
   return (
-    <div className="flex flex-col gap-4">
-      <Header head={header} onNew={() => setCreating(true)} />
+    <WorkLiveProvider refresh={refresh} bundle={data.milestones} items={items}>
+      <div className="flex flex-col gap-4">
+        <Header head={header} onNew={() => setCreating(true)} />
 
-      <nav
-        className="-mx-1 flex items-center gap-1 overflow-x-auto overflow-y-hidden px-1 shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-ion)_12%,transparent)]"
-        role="tablist"
-        aria-label="Sections"
-      >
-        {sections.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={t.active}
-            onClick={() => go({ tab: t.id, module: null, cycle: null, milestone: null })}
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] transition",
-              t.active ? "border-plasma text-ink" : "border-transparent text-ink-faint hover:text-ink-dim",
-            )}
-          >
-            <t.icon className={cn("size-3.5", t.active && "text-plasma")} />
-            {t.label}
-            {t.count != null && t.count > 0 && <span className="font-mono text-[11px] tabular-nums text-ink-faint">{t.count}</span>}
-          </button>
-        ))}
-      </nav>
-
-      {tab === "overview" && overview}
-      {tab === "docs" && docs?.node}
-      {tab === "decisions" && decisions?.node}
-
-      {tab === "modules" && !openModule && (
-        <ModulesView features={data.features} items={items} projects={data.projects} projectId={projectId} onOpen={(id) => go({ module: id })} />
-      )}
-      {openModule && (
-        <ModuleHeader
-          f={openModule}
-          items={items}
-          project={data.projects.find((p) => p.id === openModule.projectId)}
-          onBack={() => go({ module: null })}
-          onDeleted={() => go({ module: null })}
-        />
-      )}
-
-      {tab === "milestones" && !openMilestone && (
-        <MilestonesView bundle={data.milestones} items={items} projects={data.projects} projectId={projectId} onOpen={(id) => go({ milestone: id })} />
-      )}
-      {openMilestone && (
-        <div className="flex items-start gap-4">
-          <div className="min-w-0 flex-1">
-            <MilestonePage
-              key={openMilestone.id}
-              m={openMilestone}
-              bundle={data.milestones}
-              items={items}
-              features={data.features}
-              onBack={() => go({ milestone: null })}
-              onOpenItem={setOpenId}
-              onOpenModule={(id) => go({ tab: "modules", module: id })}
-              onOpenMilestone={(id) => go({ milestone: id })}
-            />
-          </div>
-          {drawer}
-        </div>
-      )}
-
-      {tab === "cycles" && !openCycle && (
-        <CyclesView
-          cycles={data.cycles}
-          items={items}
-          blocked={data.blocked}
-          projectId={projectId}
-          projects={data.projects}
-          onSelect={(id) => go({ cycle: id })}
-          onOpenItem={setOpenId}
-        />
-      )}
-      {openCycle && (
-        <CycleHeader
-          c={openCycle}
-          items={items}
-          blocked={data.blocked}
-          next={nextCycleFor(data.cycles, openCycle)}
-          onBack={() => go({ cycle: null })}
-          onOpenItem={setOpenId}
-        />
-      )}
-
-      {workSurface && !openModule && !openCycle && (
-        <CycleStrip
-          data={data}
-          items={items}
-          onOpenCycle={(id) => go({ tab: "cycles", cycle: id })}
-          onOpenModule={(id) => go({ tab: "modules", module: id })}
-          onOpenItem={setOpenId}
-          onPlanCycle={() => go({ tab: "cycles" })}
-        />
-      )}
-
-      {workSurface && (
-        <>
-          {tab === "items" && (
-            <SavedViews views={data.views} current={currentFilters} projectId={projectId ?? null} onApply={applyView} onChanged={refresh} />
-          )}
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="wk-tabs overflow-x-auto" role="tablist" aria-label="Views">
-              {viewTabs.map((v) => (
-                <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => pickView(v.id)}>
-                  <v.icon className="size-3.5" />
-                  {v.label}
-                </button>
-              ))}
-            </div>
-            {showFilters && (
-              <>
-                <label className={cn("wk-filter flex items-center gap-1.5 !cursor-text", q && "set")}>
-                  <Search className="size-3.5 text-ink-faint" />
-                  <input
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                    placeholder="Filter…"
-                    aria-label="Filter items"
-                    className="w-24 bg-transparent text-xs text-ink outline-none placeholder:text-ink-faint focus:w-36"
-                  />
-                  {q && (
-                    <button type="button" onClick={() => setQ("")} aria-label="Clear filter">
-                      <X className="size-3 text-ink-faint" />
-                    </button>
-                  )}
-                </label>
-                {!openCycle && data.cycles.length > 0 && (
-                  <select value={cycle} onChange={(e) => setCycle(e.target.value)} aria-label="Cycle" className={cn("wk-filter", cycle && "set")}>
-                    <option value="">Cycle: any</option>
-                    {currentCycles.size > 0 && <option value="current">Cycle: current</option>}
-                    <option value="none">Cycle: none</option>
-                    {data.cycles.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        Cycle: {c.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {allLabels.length > 0 && (
-                  <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Label" className={cn("wk-filter", label && "set")}>
-                    <option value="">Labels: any</option>
-                    {allLabels.map((l) => (
-                      <option key={l} value={l}>
-                        Label: {l}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {!projectId && (
-                  <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project" className={cn("wk-filter", project && "set")}>
-                    <option value="">Project: all</option>
-                    <option value="none">Project: none</option>
-                    {data.projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        Project: {p.key && p.key !== p.name ? `${p.key} · ` : ""}
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {data.milestones.milestones.length > 0 && (
-                  <select
-                    value={milestone}
-                    onChange={(e) => setMilestone(e.target.value)}
-                    aria-label="Milestone"
-                    className={cn("wk-filter", milestone && "set")}
-                    title="Items in a milestone's scope: its modules, single items and nested milestones"
-                  >
-                    <option value="">Milestone: any</option>
-                    {data.milestones.milestones
-                      .filter((m) => m.status !== "cancelled" && (m.status !== "done" || m.id === milestone))
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          Milestone: {m.name}
-                        </option>
-                      ))}
-                  </select>
-                )}
-                {!openModule && data.features.length > 0 && (
-                  <select value={feature} onChange={(e) => setFeature(e.target.value)} aria-label="Module" className={cn("wk-filter", feature && "set")}>
-                    <option value="">Module: any</option>
-                    <option value="none">Module: none</option>
-                    {liveFeatures.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        Module: {f.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {view === "board" && (
-                  <button
-                    type="button"
-                    onClick={toggleCompact}
-                    aria-pressed={compact}
-                    title={compact ? "Comfortable cards" : "Compact cards — one row per item"}
-                    className={cn("wk-filter inline-flex items-center gap-1.5", compact && "set")}
-                  >
-                    <Rows3 className="size-3.5" /> Compact
-                  </button>
-                )}
-              </>
-            )}
-            <div className="flex-1" />
-            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
-              {HINT[view]}
-              {showFilters && (
-                <>
-                  {" · "}
-                  <span className="tabular-nums">{filtered.filter((t) => !isClosed(t.status)).length}</span> open
-                </>
+        <nav
+          className="-mx-1 flex items-center gap-1 overflow-x-auto overflow-y-hidden px-1 shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-ion)_12%,transparent)]"
+          role="tablist"
+          aria-label="Sections"
+        >
+          {sections.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.active}
+              onClick={() => go({ tab: t.id, module: null, cycle: null, milestone: null })}
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] transition",
+                t.active ? "border-plasma text-ink" : "border-transparent text-ink-faint hover:text-ink-dim",
               )}
-            </span>
-          </div>
+            >
+              <t.icon className={cn("size-3.5", t.active && "text-plasma")} />
+              {t.label}
+              {t.count != null && t.count > 0 && <span className="font-mono text-[11px] tabular-nums text-ink-faint">{t.count}</span>}
+            </button>
+          ))}
+        </nav>
 
+        {tab === "overview" && overview}
+        {tab === "docs" && docs?.node}
+        {tab === "decisions" && decisions?.node}
+
+        {tab === "modules" && !openModule && (
+          <ModulesView features={data.features} items={items} projects={data.projects} projectId={projectId} onOpen={(id) => go({ module: id })} />
+        )}
+        {openModule && (
+          <ModuleHeader
+            f={openModule}
+            items={items}
+            project={data.projects.find((p) => p.id === openModule.projectId)}
+            onBack={() => go({ module: null })}
+            onDeleted={() => go({ module: null })}
+          />
+        )}
+
+        {tab === "milestones" && !openMilestone && (
+          <MilestonesView bundle={data.milestones} items={items} projects={data.projects} projectId={projectId} onOpen={(id) => go({ milestone: id })} />
+        )}
+        {openMilestone && (
           <div className="flex items-start gap-4">
             <div className="min-w-0 flex-1">
-              {view === "board" && (
-                <Board items={filtered} all={items} flags={flags} selectedId={openId} onOpen={setOpenId} onMove={onMove} compact={compact} />
-              )}
-              {view === "list" && (
-                <ListView items={filtered} data={data} flags={flags} showProject={!projectId} selectedId={openId} onOpen={setOpenId} />
-              )}
-              {view === "calendar" && <CalendarView items={filtered} onOpen={setOpenId} />}
-              {view === "timeline" && (
-                <Timeline
-                  items={filtered}
-                  features={projectId ? data.features : data.features.filter((f) => f.status !== "shipped")}
-                  projects={data.projects}
-                  deps={data.deps}
-                  byFeature={!!projectId}
-                  selectedId={openId}
-                  onOpen={setOpenId}
-                  onOpenModule={(id) => go({ tab: "modules", module: id })}
-                  milestones={milestoneMarks}
-                  onOpenMilestone={(id) => go({ tab: "milestones", milestone: id })}
-                />
-              )}
-              {view === "mywork" && <MyWork data={data} flags={flags} selectedId={openId} onOpen={setOpenId} />}
+              <MilestonePage
+                key={openMilestone.id}
+                m={openMilestone}
+                bundle={data.milestones}
+                items={items}
+                features={data.features}
+                onBack={() => go({ milestone: null })}
+                onOpenItem={setOpenId}
+                onOpenModule={(id) => go({ tab: "modules", module: id })}
+                onOpenMilestone={(id) => go({ milestone: id })}
+              />
             </div>
             {drawer}
           </div>
-        </>
-      )}
+        )}
 
-      <QuickCreate
-        open={creating}
-        onClose={() => setCreating(false)}
-        onCreated={setOpenId}
-        data={data}
-        projectId={projectId}
-        featureId={featureForNew}
-        cycleId={openCycle?.id ?? null}
-      />
+        {tab === "cycles" && !openCycle && (
+          <CyclesView
+            cycles={data.cycles}
+            items={items}
+            blocked={data.blocked}
+            projectId={projectId}
+            projects={data.projects}
+            onSelect={(id) => go({ cycle: id })}
+            onOpenItem={setOpenId}
+          />
+        )}
+        {openCycle && (
+          <CycleHeader
+            c={openCycle}
+            items={items}
+            blocked={data.blocked}
+            next={nextCycleFor(data.cycles, openCycle)}
+            onBack={() => go({ cycle: null })}
+            onOpenItem={setOpenId}
+          />
+        )}
 
-      {planeOpen && <PlaneImport onClose={() => setPlaneOpen(false)} />}
-    </div>
+        {workSurface && !openModule && !openCycle && (
+          <CycleStrip
+            data={data}
+            items={items}
+            onOpenCycle={(id) => go({ tab: "cycles", cycle: id })}
+            onOpenModule={(id) => go({ tab: "modules", module: id })}
+            onOpenItem={setOpenId}
+            onPlanCycle={() => go({ tab: "cycles" })}
+          />
+        )}
+
+        {workSurface && (
+          <>
+            {tab === "items" && (
+              <SavedViews views={data.views} current={currentFilters} projectId={projectId ?? null} onApply={applyView} onChanged={refresh} />
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="wk-tabs overflow-x-auto" role="tablist" aria-label="Views">
+                {viewTabs.map((v) => (
+                  <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => pickView(v.id)}>
+                    <v.icon className="size-3.5" />
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+              {showFilters && (
+                <>
+                  <label className={cn("wk-filter flex items-center gap-1.5 !cursor-text", q && "set")}>
+                    <Search className="size-3.5 text-ink-faint" />
+                    <input
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                      placeholder="Filter…"
+                      aria-label="Filter items"
+                      className="w-24 bg-transparent text-xs text-ink outline-none placeholder:text-ink-faint focus:w-36"
+                    />
+                    {q && (
+                      <button type="button" onClick={() => setQ("")} aria-label="Clear filter">
+                        <X className="size-3 text-ink-faint" />
+                      </button>
+                    )}
+                  </label>
+                  {!openCycle && data.cycles.length > 0 && (
+                    <select value={cycle} onChange={(e) => setCycle(e.target.value)} aria-label="Cycle" className={cn("wk-filter", cycle && "set")}>
+                      <option value="">Cycle: any</option>
+                      {currentCycles.size > 0 && <option value="current">Cycle: current</option>}
+                      <option value="none">Cycle: none</option>
+                      {data.cycles.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Cycle: {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {allLabels.length > 0 && (
+                    <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Label" className={cn("wk-filter", label && "set")}>
+                      <option value="">Labels: any</option>
+                      {allLabels.map((l) => (
+                        <option key={l} value={l}>
+                          Label: {l}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {!projectId && (
+                    <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project" className={cn("wk-filter", project && "set")}>
+                      <option value="">Project: all</option>
+                      <option value="none">Project: none</option>
+                      {data.projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Project: {p.key && p.key !== p.name ? `${p.key} · ` : ""}
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {data.milestones.milestones.length > 0 && (
+                    <select
+                      value={milestone}
+                      onChange={(e) => setMilestone(e.target.value)}
+                      aria-label="Milestone"
+                      className={cn("wk-filter", milestone && "set")}
+                      title="Items in a milestone's scope: its modules, single items and nested milestones"
+                    >
+                      <option value="">Milestone: any</option>
+                      {data.milestones.milestones
+                        .filter((m) => m.status !== "cancelled" && (m.status !== "done" || m.id === milestone))
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            Milestone: {m.name}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                  {!openModule && data.features.length > 0 && (
+                    <select value={feature} onChange={(e) => setFeature(e.target.value)} aria-label="Module" className={cn("wk-filter", feature && "set")}>
+                      <option value="">Module: any</option>
+                      <option value="none">Module: none</option>
+                      {liveFeatures.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          Module: {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {view === "board" && (
+                    <button
+                      type="button"
+                      onClick={toggleCompact}
+                      aria-pressed={compact}
+                      title={compact ? "Comfortable cards" : "Compact cards — one row per item"}
+                      className={cn("wk-filter inline-flex items-center gap-1.5", compact && "set")}
+                    >
+                      <Rows3 className="size-3.5" /> Compact
+                    </button>
+                  )}
+                </>
+              )}
+              <div className="flex-1" />
+              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
+                {HINT[view]}
+                {showFilters && (
+                  <>
+                    {" · "}
+                    <span className="tabular-nums">{filtered.filter((t) => !isClosed(t.status)).length}</span> open
+                  </>
+                )}
+              </span>
+            </div>
+
+            <div className="flex items-start gap-4">
+              <div className="min-w-0 flex-1">
+                {view === "board" && (
+                  <Board items={filtered} all={items} flags={flags} selectedId={openId} onOpen={setOpenId} onMove={onMove} compact={compact} />
+                )}
+                {view === "list" && (
+                  <ListView items={filtered} data={live} flags={flags} showProject={!projectId} selectedId={openId} onOpen={setOpenId} />
+                )}
+                {view === "calendar" && <CalendarView items={filtered} onOpen={setOpenId} onSchedule={onSchedule} />}
+                {view === "timeline" && (
+                  <Timeline
+                    items={filtered}
+                    features={projectId ? data.features : data.features.filter((f) => f.status !== "shipped")}
+                    projects={data.projects}
+                    deps={data.deps}
+                    byFeature={!!projectId}
+                    selectedId={openId}
+                    onOpen={setOpenId}
+                    onSchedule={onSchedule}
+                    onOpenModule={(id) => go({ tab: "modules", module: id })}
+                    milestones={milestoneMarks}
+                    onOpenMilestone={(id) => go({ tab: "milestones", milestone: id })}
+                  />
+                )}
+                {view === "mywork" && <MyWork data={live} flags={flags} selectedId={openId} onOpen={setOpenId} />}
+              </div>
+              {drawer}
+            </div>
+          </>
+        )}
+
+        <QuickCreate
+          open={creating}
+          onClose={() => setCreating(false)}
+          onCreated={(row) => {
+            put(row);
+            setOpenId(row.id);
+          }}
+          data={live}
+          projectId={projectId}
+          featureId={featureForNew}
+          cycleId={openCycle?.id ?? null}
+        />
+
+        {planeOpen && <PlaneImport onClose={() => setPlaneOpen(false)} />}
+      </div>
+    </WorkLiveProvider>
   );
 }
 

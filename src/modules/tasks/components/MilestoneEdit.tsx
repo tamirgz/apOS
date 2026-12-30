@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useWorkRefresh } from "./work-live";
 import { Check, Diamond, Flag, MinusCircle, Plus, Search, X } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { CriteriaList } from "./CriteriaList";
@@ -21,14 +21,14 @@ import { useMilestoneStats } from "./MilestonesView";
 
 /** Run a milestone write with feedback, then refresh the page's data. */
 export function useMilestoneWrite() {
-  const router = useRouter();
+  const refresh = useWorkRefresh();
   const [pending, start] = useTransition();
   const write = <T,>(fn: () => Promise<T>, failed: string, after?: (v: T) => void) =>
     start(async () => {
       const r = await act(fn, { failed });
       if (!r.ok) return;
       after?.(r.value);
-      router.refresh();
+      refresh();
     });
   return { pending, write };
 }

@@ -1,12 +1,23 @@
 "use server";
 
 import { db } from "@/core/db/client";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { docName } from "./doc-name";
+import { projectDocs } from "./schema";
 import { docHistory, findDoc, lineDiff, listDocs, readDoc } from "./docs";
 
 // Read-only: the Docs tab shows what agents write through the docs.* tools.
 
 export async function listProjectDocs(projectId: string) {
-  return listDocs(db, projectId);
+  const [docs, heads] = await Promise.all([
+    listDocs(db, projectId),
+    db
+      .select({ key: projectDocs.key, heading: sql<string | null>`substring(${projectDocs.body} from '(?n)^#+[ \\t]+(.+)$')` })
+      .from(projectDocs)
+      .where(and(eq(projectDocs.projectId, projectId), isNull(projectDocs.deletedAt))),
+  ]);
+  const heading = new Map(heads.map((h) => [h.key, h.heading]));
+  return docs.map((d) => ({ ...d, name: docName(d.key, d.title, heading.get(d.key) ?? null) }));
 }
 
 export async function readProjectDoc(projectId: string, key: string, version?: number) {

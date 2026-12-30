@@ -8,7 +8,7 @@
  * bar dropped the 34 unestimated items.
  */
 import * as stats from "@/modules/tasks/stats";
-import type { CycleSummary } from "@/modules/tasks/cycles";
+import { burndown, cycleStatus, type CycleSummary } from "@/modules/tasks/cycles";
 import type { WorkItem } from "@/modules/tasks/core";
 
 const { cycleMetrics, moduleStats, modulePct } = stats;
@@ -79,6 +79,30 @@ const many = (k: number, status: WorkItem["status"], estimate: number | null) =>
   const m = cycleMetrics(cycle, items, [], NOW);
   eq("cancelled ignored → points, 50%", [m.unit, m.pct], ["pts", 50]);
   eq("cancelled ignored → module points", moduleUnit(moduleStats(items).get("f1")), "pts");
+}
+
+// ── just after local midnight ──────────────────────────────────────────────
+// Cycle days are stored as UTC midnights; "today" is the user's day. Counting in
+// UTC kept the chart on yesterday until 02:00 (03:00 in summer).
+{
+  process.env.TZ = "Asia/Jerusalem";
+  const at = (s: string) => Date.parse(s);
+  const c = { startsAt: new Date("2026-12-27T00:00:00Z"), endsAt: new Date("2027-01-02T00:00:00Z") };
+  const lastDay = (now: number) => burndown(c, [], now).at(-1)?.day;
+  eq("23:59 Wednesday → Wednesday", lastDay(at("2026-12-30T23:59:00+02:00")), "2026-12-30");
+  eq("00:30 Thursday → Thursday", lastDay(at("2026-12-31T00:30:00+02:00")), "2026-12-31");
+  eq("the chart stops at the cycle's last day", lastDay(at("2027-01-09T12:00:00+02:00")), "2027-01-02");
+  const late = [{ createdAt: new Date("2026-12-20T00:00:00Z"), completedAt: new Date("2026-12-31T00:30:00+02:00") }];
+  eq("done at 00:30 Thursday → open through Wednesday", burndown(c, late, at("2026-12-31T12:00:00+02:00")).map((p) => p.remaining), [1, 1, 1, 1, 0]);
+  eq("00:30 on its first Sunday → current", cycleStatus(c, at("2026-12-27T00:30:00+02:00")), "current");
+  eq("23:30 the day before → upcoming", cycleStatus(c, at("2026-12-26T23:30:00+02:00")), "upcoming");
+  eq("23:30 on its last Saturday → current", cycleStatus(c, at("2027-01-02T23:30:00+02:00")), "current");
+  eq("00:30 the Sunday after → completed", cycleStatus(c, at("2027-01-03T00:30:00+02:00")), "completed");
+  const left = (now: string) => cycleMetrics({ ...cycle, ...c }, [], [], at(now)).daysLeft;
+  eq("days left drop at midnight", [left("2026-12-30T23:59:00+02:00"), left("2026-12-31T00:30:00+02:00")], [4, 3]);
+  // The clock goes back on Sunday 2026-10-25: that day has 25 hours.
+  const dst = { startsAt: new Date("2026-10-25T00:00:00Z"), endsAt: new Date("2026-10-31T00:00:00Z") };
+  eq("a clock change adds no day", burndown(dst, [], at("2026-10-26T00:30:00+02:00")).length, 2);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

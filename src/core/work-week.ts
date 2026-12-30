@@ -37,3 +37,19 @@ export function isoWeek(d = new Date()): string {
  */
 export const workWeek = (d = new Date()) =>
   isoWeek(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
+
+/**
+ * A cycle's days are stored as UTC midnights, but they mean the user's own calendar
+ * days: the local midnight that opens such a day, `plus` days on. Compare "now" with
+ * this, never with the stored time, or the day changes hours after midnight.
+ */
+export function openingOf(stored: Date | string, plus = 0): Date {
+  const d = new Date(stored);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + plus);
+}
+
+/** Calendar days from today to a stored day: 0 today, negative once it has passed. */
+export function daysUntil(stored: Date | string, now: number): number {
+  const t = new Date(now);
+  return Math.round((+openingOf(stored) - +new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 86_400_000);
+}

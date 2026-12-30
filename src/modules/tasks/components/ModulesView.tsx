@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useWorkRefresh } from "./work-live";
-import { ArrowLeft, ArrowRight, Bot, Diamond, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, Bot, Diamond, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { act, done, errorText } from "@/core/ui/feedback";
 import { shortDate } from "@/core/ui/time";
@@ -17,6 +17,7 @@ import type { WorkFeature, WorkProject } from "../queries";
 import { BOARD_STATUSES, STATUS_META } from "../states";
 import { moduleStats, modulePct, moduleUnit, unitNote, type ModuleStats } from "../stats";
 import { dateInput } from "./CyclePanel";
+import { addDays, daysBetween, daysLate, plural, SidePanel, SpanBar, spanOf, weekStart, type Span } from "./pj-kit";
 
 const DAY = 86_400_000;
 
@@ -58,20 +59,6 @@ export function StateBar({ s, className }: { s?: ModuleStats; className?: string
 const isLate = (f: WorkFeature, now: number) =>
   !!f.targetAt && f.status !== "shipped" && f.status !== "cancelled" && +new Date(f.targetAt) + DAY < now;
 
-function DateSpan({ f }: { f: WorkFeature }) {
-  const now = useNow();
-  if (!f.startAt && !f.targetAt) return <span className="font-mono text-[11px] text-ink-faint/70">no dates</span>;
-  const late = isLate(f, now);
-  return (
-    <span className={cn("inline-flex items-center gap-1 font-mono text-[11px] tabular-nums", late ? "text-flare" : "text-ink-faint")}>
-      {f.startAt ? shortDate(f.startAt) : "—"}
-      <ArrowRight className="size-2.5" />
-      {f.targetAt ? shortDate(f.targetAt) : "—"}
-      {late && ` · ${Math.max(1, Math.floor((now - +new Date(f.targetAt!)) / DAY))}d late`}
-    </span>
-  );
-}
-
 function StatusChip({ status }: { status: FeatureStatus }) {
   return (
     <span className="wk-chip !px-2 !py-px !text-[11px]" style={{ color: FEATURE_META[status].color }}>
@@ -85,63 +72,109 @@ function ModuleGlyph({ status, size = 14 }: { status: FeatureStatus; size?: numb
   return <Diamond className="shrink-0" style={{ width: size, height: size, color: FEATURE_META[status].color }} fill="currentColor" fillOpacity={status === "shipped" ? 0.9 : 0.25} aria-hidden />;
 }
 
-type Filter = "build" | "shipped" | "all";
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: "build", label: "In build" },
-  { id: "shipped", label: "Shipped" },
-  { id: "all", label: "All" },
-];
-const inFilter = (f: WorkFeature, filter: Filter) =>
-  filter === "all" ? true : filter === "shipped" ? f.status === "shipped" : f.status === "planned" || f.status === "active" || f.status === "paused";
-/** Live modules first, then shipped, then cancelled — within each, nearest target first. */
-const BUCKET: Record<FeatureStatus, number> = { active: 0, planned: 0, paused: 0, shipped: 1, cancelled: 2 };
+type Tab = "open" | "shipped";
+const isOver = (f: WorkFeature) => f.status === "shipped" || f.status === "cancelled";
+const noon = (v: string) => (v ? new Date(`${v}T12:00:00`) : null);
+const byTarget = (a: WorkFeature, b: WorkFeature) =>
+  (a.targetAt ? +new Date(a.targetAt) : Infinity) - (b.targetAt ? +new Date(b.targetAt) : Infinity) || a.sortOrder - b.sortOrder;
 
-function ModuleCard({ f, s, onOpen }: { f: WorkFeature; s?: ModuleStats; onOpen: () => void }) {
-  const now = useNow();
+/** The weeks the open modules cover: up to twelve back, as far ahead as they go, in steps of four. */
+function moduleSpan(list: WorkFeature[], now: number) {
+  const starts = list.flatMap((f) => (f.startAt ? [+new Date(f.startAt)] : f.targetAt ? [+new Date(f.targetAt) - 7 * DAY] : []));
+  const ends = list.flatMap((f) => (f.targetAt ? [+new Date(f.targetAt)] : []));
+  const from = weekStart(Math.max(now - 84 * DAY, Math.min(now - 14 * DAY, ...starts)));
+  const to = Math.min(now + 98 * DAY, Math.max(now + 28 * DAY, ...ends));
+  return spanOf(from, Math.ceil(daysBetween(from, new Date(to)) / 28) * 28, now);
+}
+
+/** One module on one line: open items, its dates against today, and the button for its next step. */
+function ModuleRow({ f, s, span, now, onOpen, onDate }: { f: WorkFeature; s?: ModuleStats; span: Span; now: number; onOpen: () => void; onDate: (at: Date) => void }) {
+  const [dating, setDating] = useState(false);
   const late = isLate(f, now);
-  const pct = modulePct(s);
+  const day = (d: Date | null) => (d ? shortDate(d) : "");
+  const ask = !isOver(f) && (late || !f.targetAt);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className={cn("wk-card group !gap-2.5 !p-3.5 text-left", late && "!border-flare/35")}
-      title={late ? "Past its target date" : undefined}
-    >
-      <span className="flex items-start gap-2">
-        <span className="mt-[3px]">
-          <ModuleGlyph status={f.status} />
+    <div className="pj-mod pj-hover">
+      <button type="button" className="pj-title" dir="auto" onClick={onOpen} title={`${f.name} · ${FEATURE_META[f.status].label} · ${s?.closed ?? 0} of ${s?.total ?? 0} items closed`}>
+        {f.name}
+        {f.status === "paused" && <span className="text-ink-faint"> · paused</span>}
+      </button>
+      <span className="open tabular-nums">{s?.open ?? 0}</span>
+      <div className="pj-track">
+        {f.targetAt && <SpanBar span={span} startAt={f.startAt} endAt={f.targetAt} done={s?.closed ?? 0} total={s?.total ?? 0} now={isOver(f) ? 0 : now} />}
+        <u style={{ left: `${span.today}%` }} aria-hidden />
+      </div>
+      {dating ? (
+        <input
+          type="date"
+          autoFocus
+          aria-label={`New date for ${f.name}`}
+          className="pj-date"
+          defaultValue={dateInput(new Date(Math.max(now, f.targetAt ? +new Date(f.targetAt) : 0)))}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setDating(false);
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+          onBlur={(e) => {
+            const at = noon(e.currentTarget.value);
+            setDating(false);
+            if (at && (!f.targetAt || dateInput(at) !== dateInput(f.targetAt))) onDate(at);
+          }}
+        />
+      ) : (
+        <span className={cn("whitespace-nowrap tabular-nums", late && "pj-late")}>
+          {f.status === "shipped" ? day(f.shippedAt ?? f.targetAt) : late ? `${plural(daysLate(f.targetAt!, now), "day")} late` : day(f.targetAt) || "no date"}
         </span>
-        <span dir="auto" className="line-clamp-2 min-w-0 flex-1 font-display text-[15px] leading-snug text-ink transition group-hover:text-plasma">
-          {f.name}
-        </span>
-        <StatusChip status={f.status} />
-      </span>
-      <DateSpan f={f} />
-      <StateBar s={s} />
-      <span className="flex items-center gap-2 text-xs tabular-nums text-ink-dim">
-        <span className="text-ink">{s?.total ? `${pct}%` : "—"}</span>
-        {s && moduleUnit(s) === "pts" ? (
-          <span title={unitNote("pts", s.total, 0)}>
-            {s.pointsDone}/{s.points} pts
-          </span>
-        ) : (
-          <span title={s ? unitNote("items", s.total, s.total - s.estimated) : undefined}>
-            {s?.closed ?? 0}/{s?.total ?? 0} items
-            {s && s.estimated > 0 && s.estimated < s.total && ` · ${s.total - s.estimated} unestimated`}
-          </span>
-        )}
-        <span className={cn("ml-auto", (s?.open ?? 0) > 0 ? "text-ink-dim" : "text-ink-faint")}>
-          {s?.open ? `${s.open} open` : s?.total ? "all closed" : "no items"}
-        </span>
-      </span>
-    </button>
+      )}
+      <button type="button" className="pj-btn pj-step" onClick={() => (ask ? setDating(true) : onOpen())} aria-label={`${ask ? "Set the date of" : "Open"} ${f.name}`}>
+        {ask ? (late ? "New date" : "Set date") : "Open"}
+      </button>
+    </div>
+  );
+}
+
+/** Every late module with its date, and one field that sets them all. */
+function MoveLate({ late, now, onSave, onClose }: { late: WorkFeature[]; now: number; onSave: (dates: { f: WorkFeature; at: Date }[]) => void; onClose: () => void }) {
+  const [dates, setDates] = useState<Record<string, string>>({});
+  const set = late.flatMap((f) => {
+    const at = noon(dates[f.id] ?? "");
+    return at ? [{ f, at }] : [];
+  });
+  return (
+    <SidePanel title="Move late dates" onClose={onClose}>
+      <label className="flex items-center gap-3 text-[14px] text-ink">
+        <span className="flex-1">Same date for all {late.length}</span>
+        <input type="date" className="pj-date" min={dateInput(new Date(now))} onChange={(e) => setDates(Object.fromEntries(late.map((f) => [f.id, e.target.value])))} />
+      </label>
+      <ul className="flex flex-col">
+        {late.map((f) => (
+          <li key={f.id} className="flex items-center gap-3 border-t border-ink/8 py-2 text-[14px] text-ink">
+            <span className="min-w-0 flex-1 truncate" dir="auto" title={f.name}>
+              {f.name}
+            </span>
+            <input type="date" aria-label={`New date for ${f.name}`} className="pj-date" value={dates[f.id] ?? dateInput(f.targetAt!)} onChange={(e) => setDates((d) => ({ ...d, [f.id]: e.target.value }))} />
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        className="wk-btn primary self-start"
+        disabled={set.length === 0}
+        onClick={() => {
+          onSave(set);
+          onClose();
+        }}
+      >
+        {set.length ? `Move ${set.length}` : "Pick a date"}
+      </button>
+    </SidePanel>
   );
 }
 
 /**
- * Modules (features): the chunks of a project that ship together, as cards —
- * span (late ones in flare), how the items are spread across states, and
- * progress by points (or items when nothing is estimated). Click one for its page.
+ * Modules (features): the chunks of a project that ship together, one line
+ * each — late ones first, their dates against today. Click one for its page.
+ * Across projects (All work) the groups are the projects.
  */
 export function ModulesView({
   features,
@@ -159,45 +192,80 @@ export function ModulesView({
   const refresh = useWorkRefresh();
   const now = useNow();
   const [pending, start] = useTransition();
-  const [filter, setFilter] = useState<Filter>("build");
+  const [tab, setTab] = useState<Tab>("open");
   const [adding, setAdding] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [showEmpty, setShowEmpty] = useState(false);
   const [name, setName] = useState("");
+  // A new date shows at once, until the reload brings the saved one.
+  const [dated, setDated] = useState<Record<string, { at: Date; was: number }>>({});
   const stats = useMemo(() => moduleStats(items), [items]);
-  const byProject = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
 
-  const shown = features
-    .filter((f) => inFilter(f, filter))
-    .sort(
-      (a, b) =>
-        BUCKET[a.status] - BUCKET[b.status] ||
-        (a.targetAt ? +new Date(a.targetAt) : Infinity) - (b.targetAt ? +new Date(b.targetAt) : Infinity) ||
-        (a.status === "active" ? 0 : 1) - (b.status === "active" ? 0 : 1) ||
-        a.sortOrder - b.sortOrder,
-    );
-  const groups = new Map<string, WorkFeature[]>();
-  for (const f of shown) groups.set(projectId ? "" : f.projectId, [...(groups.get(projectId ? "" : f.projectId) ?? []), f]);
-  const count = (fl: Filter) => features.filter((f) => inFilter(f, fl)).length;
-  const late = features.filter((f) => isLate(f, now)).length;
+  const all = features.map((f) => (dated[f.id]?.was === +new Date(f.targetAt ?? 0) ? { ...f, targetAt: dated[f.id].at } : f)).sort(byTarget);
+  const building = all.filter((f) => !isOver(f));
+  const over = all.filter(isOver).sort((a, b) => +new Date(b.shippedAt ?? 0) - +new Date(a.shippedAt ?? 0) || byTarget(a, b));
+  const openIn = (f: WorkFeature) => stats.get(f.id)?.open ?? 0;
+  const live = building.filter((f) => openIn(f) > 0);
+  const empty = building.filter((f) => openIn(f) === 0);
+  const late = live.filter((f) => isLate(f, now));
+  const span = moduleSpan(tab === "open" ? building : over, now);
+
+  const setDatesOf = (list: { f: WorkFeature; at: Date }[]) => {
+    const was = new Map(features.map((f) => [f.id, +new Date(f.targetAt ?? 0)]));
+    setDated((d) => ({ ...d, ...Object.fromEntries(list.map(({ f, at }) => [f.id, { at, was: was.get(f.id) ?? 0 }])) }));
+    start(async () => {
+      const saved = await Promise.all(list.map(({ f, at }) => act(() => updateFeature(f.id, f.projectId, { targetAt: at }), { failed: `Couldn't move ${f.name}` })));
+      const n = saved.filter((r) => r.ok).length;
+      if (n) done(list.length === 1 ? `${list[0].f.name} moved to ${shortDate(list[0].at)}` : `Moved ${plural(n, "date")}`);
+      if (n < list.length) setDated((d) => Object.fromEntries(Object.entries(d).filter(([id]) => !list.some(({ f }, i) => f.id === id && !saved[i].ok))));
+      refresh();
+    });
+  };
+
+  type Group = { key: string; title: ReactNode; bad?: boolean; list: WorkFeature[] };
+  const groups: Group[] = !projectId
+    ? projects.map((p) => ({
+        key: p.id,
+        title: (
+          <Link href={`/m/projects/${p.id}?tab=modules`} className="hover:text-plasma">
+            {p.name}
+          </Link>
+        ),
+        list: (tab === "open" ? live : over).filter((f) => f.projectId === p.id),
+      }))
+    : tab === "open"
+      ? [
+          { key: "late", title: "Late", bad: true, list: late },
+          { key: "next", title: "Next", list: live.filter((f) => f.targetAt && !isLate(f, now)) },
+          { key: "none", title: "No date", list: live.filter((f) => !f.targetAt) },
+        ]
+      : [
+          { key: "shipped", title: "Shipped", list: over.filter((f) => f.status === "shipped") },
+          { key: "cancelled", title: "Cancelled", list: over.filter((f) => f.status === "cancelled") },
+        ];
+  const shown = groups.filter((g) => g.list.length > 0);
+  const row = (f: WorkFeature) => <ModuleRow key={f.id} f={f} s={stats.get(f.id)} span={span} now={now} onOpen={() => onOpen(f.id)} onDate={(at) => setDatesOf([{ f, at }])} />;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="wk-tabs" role="tablist" aria-label="Which modules">
-          {FILTERS.map((x) => (
-            <button key={x.id} type="button" role="tab" aria-selected={filter === x.id} onClick={() => setFilter(x.id)}>
-              {x.label} <span className="font-mono text-[11px] tabular-nums text-ink-faint">{count(x.id)}</span>
-            </button>
-          ))}
+          <button type="button" role="tab" aria-selected={tab === "open"} onClick={() => setTab("open")}>
+            Open {live.length}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "shipped"} onClick={() => setTab("shipped")}>
+            Shipped
+          </button>
         </div>
-        {late > 0 && (
-          <span className="wk-chip" style={{ color: "var(--color-flare)" }}>
-            <i className="dot" />
-            {late} past target
-          </span>
+        <span className="flex-1" />
+        {projectId && late.length > 0 && (
+          <button type="button" className="wk-btn" onClick={() => setMoving(true)}>
+            Move all late dates
+          </button>
         )}
         {projectId && (
-          <button type="button" onClick={() => setAdding((v) => !v)} className="wk-btn primary ml-auto !py-1.5 text-xs">
-            <Plus className="size-3.5" /> New module
+          <button type="button" onClick={() => setAdding((v) => !v)} className="wk-btn primary">
+            New module
           </button>
         )}
       </div>
@@ -240,43 +308,54 @@ export function ModulesView({
         </form>
       )}
 
-      {shown.length === 0 && (
+      {shown.length === 0 ? (
         <p className="glass rounded-2xl px-5 py-8 text-center text-sm text-ink-faint">
           {features.length === 0
             ? "No modules yet. A module groups the items that ship together — add one, then file items into it."
-            : "Nothing here with this filter."}
+            : tab === "open"
+              ? "No module has open items."
+              : "Nothing shipped yet."}
         </p>
-      )}
-
-      {[...groups.entries()].map(([pid, fs]) => (
-        <section key={pid || "project"} className="flex flex-col gap-2.5">
-          {pid && (
-            <Link href={`/m/projects/${pid}?tab=modules`} className="wk-sec-h w-fit transition hover:text-ink">
-              {byProject.get(pid)?.key && byProject.get(pid)?.key !== byProject.get(pid)?.name && (
-                <span className="text-ink-dim">{byProject.get(pid)?.key}</span>
-              )}
-              {byProject.get(pid)?.name ?? "Unknown project"}
-              <span className="tabular-nums">{fs.length}</span>
-            </Link>
-          )}
-          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-            {fs.map((f) => (
-              <ModuleCard key={f.id} f={f} s={stats.get(f.id)} onOpen={() => onOpen(f.id)} />
-            ))}
-          </div>
-        </section>
-      ))}
-
-      {shown.length > 0 && (
-        <p className="flex flex-wrap items-center gap-3 px-1 text-[11.5px] text-ink-faint">
-          {BOARD_STATUSES.map((st) => (
-            <span key={st} className="inline-flex items-center gap-1.5">
-              <i className="inline-block size-2 rounded-[2px]" style={{ background: STATUS_META[st].color }} />
-              {STATUS_META[st].label}
+      ) : (
+        <section className="glass overflow-hidden rounded-2xl pt-1.5 pb-2" aria-label="Modules">
+          <div className="pj-mod head">
+            <span>Module</span>
+            <span>Open</span>
+            <span className="relative h-[18px]">
+              {Array.from({ length: span.days / 28 }, (_, i) => (
+                <span key={i} className="absolute whitespace-nowrap" style={{ left: `${((i * 28) / span.days) * 100}%` }}>
+                  {shortDate(addDays(span.from, i * 28))}
+                </span>
+              ))}
             </span>
+            <span>{tab === "open" ? "Ships" : "Shipped"}</span>
+            <span />
+          </div>
+          {shown.map((g) => (
+            <div key={g.key}>
+              <h3 className="pj-group">
+                <b className={cn(g.bad && "pj-late")}>{g.title}</b>
+                <span>{g.list.length}</span>
+              </h3>
+              {g.list.map(row)}
+            </div>
           ))}
-        </p>
+        </section>
       )}
+
+      {tab === "open" && empty.length > 0 && (
+        <>
+          <div className="glass pj-line">
+            <b>{empty.length === 1 ? "1 module has nothing open" : `${empty.length} modules have nothing open`}</b>
+            <span className="flex-1" />
+            <button type="button" className="wk-btn" aria-expanded={showEmpty} onClick={() => setShowEmpty((v) => !v)}>
+              {showEmpty ? "Hide" : "Show"}
+            </button>
+          </div>
+          {showEmpty && <section className="glass overflow-hidden rounded-2xl py-1.5">{empty.map(row)}</section>}
+        </>
+      )}
+      {moving && <MoveLate late={late} now={now} onSave={setDatesOf} onClose={() => setMoving(false)} />}
     </div>
   );
 }

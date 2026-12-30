@@ -763,8 +763,24 @@ dialog.pj-side::backdrop {
 .pj-mod .pj-over {
   top: 16px;
 }
+.pj-mod .pj-track > u {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 1px;
+  background: var(--color-plasma);
+}
 .pj-mod > .pj-btn {
   justify-self: end;
+}
+.pj-date {
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 16%, transparent);
+  border-radius: 8px;
+  background: var(--color-raise);
+  font-size: 12.5px;
+  color: var(--color-ink);
 }
 .pj-group {
   display: flex;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useNow } from "@/core/ui/useNow";
+import { daysUntil } from "@/core/work-week";
 import type { WorkItem } from "../core";
 import type { WorkData } from "../queries";
 import { DAY, plural, runningCycles, SplitBar } from "./pj-kit";
@@ -36,7 +37,7 @@ export function CycleLine({
   const blocked = items.filter((t) => !isClosed(t.status) && blockedIds.has(t.id)).length;
   const known = new Set(items.map((t) => t.id));
   const waiting = Object.entries(data.delegated).filter(([id, s]) => s === "needs_input" && known.has(id)).length;
-  const daysLeft = cycle ? Math.max(0, Math.ceil((+new Date(cycle.endsAt) + DAY - now) / DAY)) : 0;
+  const daysLeft = cycle ? Math.max(0, daysUntil(cycle.endsAt, now) + 1) : 0;
   const week = running.every((c) => +new Date(c.endsAt) - +new Date(c.startsAt) < 8 * DAY);
   const only = running.length === 1;
   return (

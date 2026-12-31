@@ -7,6 +7,7 @@ import { cn } from "@/core/ui/cn";
 import { done, errorText } from "@/core/ui/feedback";
 import { shortDate } from "@/core/ui/time";
 import { useNow } from "@/core/ui/useNow";
+import { daysUntil } from "@/core/work-week";
 import {
   deleteCycleAction,
   rollOverCycleAction,
@@ -187,7 +188,7 @@ function CycleReads({ c, m, onOpenItem }: { c: CycleSummary; m: CycleMetrics; on
           )
         ) : c.status === "upcoming" ? (
           <>
-            starts in {Math.max(1, Math.ceil((+new Date(c.startsAt) - now) / DAY))}d with {m.open} item{m.open === 1 ? "" : "s"} planned
+            starts in {Math.max(1, daysUntil(c.startsAt, now))}d with {m.open} item{m.open === 1 ? "" : "s"} planned
             {m.pace > 0 && m.open > 0 && <> — about {Math.ceil(m.open / m.pace)} days of work at the recent pace</>}.
           </>
         ) : (
@@ -329,7 +330,7 @@ export function CycleHero({
   const ops = useCycleOps(c, next, onBack);
   const m = cycleMetrics(c, items, blocked, now);
   const days = Math.max(1, Math.round((+new Date(c.endsAt) - +new Date(c.startsAt)) / DAY) + 1);
-  const elapsed = Math.min(days, Math.max(0, Math.floor((now - +new Date(c.startsAt)) / DAY) + 1));
+  const elapsed = Math.min(days, Math.max(0, 1 - daysUntil(c.startsAt, now)));
 
   return (
     <section aria-label={c.name} className={cn("glass flex flex-col gap-4 rounded-2xl p-5", ops.pending && "opacity-70")}>
@@ -492,7 +493,7 @@ export function CycleCard({
         {ops.error && <p className="text-xs text-flare">{ops.error}</p>}
       </div>
     );
-  const startsIn = Math.max(1, Math.ceil((+new Date(c.startsAt) - now) / DAY));
+  const startsIn = Math.max(1, daysUntil(c.startsAt, now));
 
   return (
     <article className={cn("wk-card group !gap-2.5 !p-3.5", ops.pending && "opacity-50")}>

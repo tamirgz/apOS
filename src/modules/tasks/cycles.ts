@@ -6,6 +6,7 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/core/db/client";
+import { daysUntil, openingOf } from "@/core/work-week";
 import { cyclePlan, loadStays, type CyclePlan } from "./cycle-history";
 import { cycleMembership, cycles, isClosed, taskActivity, tasks, type Cycle, type TaskStatus } from "./schema";
 
@@ -29,9 +30,9 @@ const DAY = 86_400_000;
 const dayKey = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 export function cycleStatus(c: Pick<Cycle, "startsAt" | "endsAt">, now = Date.now()): CycleStatus {
-  if (now < c.startsAt.getTime()) return "upcoming";
+  if (daysUntil(c.startsAt, now) > 0) return "upcoming";
   // endsAt is the last day — the cycle runs through the end of it.
-  if (now > c.endsAt.getTime() + DAY) return "completed";
+  if (daysUntil(c.endsAt, now) < 0) return "completed";
   return "current";
 }
 
@@ -132,7 +133,7 @@ export async function reconcileDoneCycles(db: Db, opts: { projectId?: string; ac
 }
 
 /**
- * Remaining (open) items at each day's end. Uses today's membership, so an
+ * Remaining (open) items at each day's end, by the user's own calendar days. Uses today's membership, so an
  * item added mid-cycle counts from its creation day — scope creep shows up
  * as the line going UP, which is exactly what a burndown should reveal.
  */
@@ -143,9 +144,9 @@ export function burndown(
 ) {
   const out: { day: string; remaining: number }[] = [];
   const start = new Date(c.startsAt).setUTCHours(0, 0, 0, 0);
-  const last = Math.min(new Date(c.endsAt).setUTCHours(0, 0, 0, 0), now);
-  for (let d = start; d <= last; d += DAY) {
-    const end = d + DAY;
+  const last = new Date(c.endsAt).setUTCHours(0, 0, 0, 0);
+  for (let d = start; d <= last && openingOf(new Date(d)).getTime() <= now; d += DAY) {
+    const end = openingOf(new Date(d), 1).getTime();
     const remaining = items.filter(
       (t) => t.createdAt.getTime() < end && (!t.completedAt || t.completedAt.getTime() >= end),
     ).length;

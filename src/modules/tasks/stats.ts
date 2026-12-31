@@ -1,3 +1,4 @@
+import { daysUntil } from "@/core/work-week";
 import type { CycleSummary } from "./cycles";
 import type { WorkItem } from "./core";
 import type { TaskStatus } from "./schema";
@@ -114,7 +115,7 @@ export function cycleMetrics(c: CycleSummary, items: WorkItem[], blockedIds: str
   const counts = tally(() => 1);
   const by = usePts ? tally((t) => t.estimate ?? 0) : counts;
   const total = by.done + by.review + by.doing + by.todo;
-  const daysLeft = Math.max(0, Math.ceil((+new Date(c.endsAt) + DAY - now) / DAY));
+  const daysLeft = Math.max(0, daysUntil(c.endsAt, now) + 1);
   const openItems = inCycle.filter((t) => !isClosed(t.status));
   const closedLastWeek = items.filter((t) => t.status === "done" && t.completedAt && now - +new Date(t.completedAt) < 7 * DAY).length;
   const blocked = new Set(blockedIds);

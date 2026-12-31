@@ -43,7 +43,7 @@ export function TimelineTools({ range, onRange }: { range: Range; onRange: (r: R
           <ChevronRight className="size-3.5" />
         </button>
       </div>
-      <span className="text-[13px] text-ink-dim">Solid is in progress, pale is to do, red edge is late</span>
+      <span className="text-[12px] text-ink-dim">Solid is in progress, pale is to do, red edge is late</span>
     </>
   );
 }
@@ -156,7 +156,7 @@ export function ProjectsTimeline({ live, range, now }: { live: HomeProject[]; ra
         {shown.map(({ x, placed }) => (
           <Row key={x.p.id} x={x} placed={placed} days={days} width={width} now={now} />
         ))}
-        {shown.length === 0 && <p className="ln !block p-4 text-[13px] text-ink-dim">No dated work in these weeks.</p>}
+        {shown.length === 0 && <p className="ln !block p-4 text-[12px] text-ink-dim">No dated work in these weeks.</p>}
       </div>
       <Leftover label="Open work, but no dates" list={undated.map((r) => r.x)} action={<Link href="/m/tasks?tab=timeline" className="pj-btn" title="Open the timeline of all work, where undated items can be placed">Plan them</Link>} />
       <Leftover label="Dated outside these weeks" list={elsewhere.map((r) => r.x)} />

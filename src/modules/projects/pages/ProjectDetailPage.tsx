@@ -86,9 +86,13 @@ export async function ProjectDetailPage({ params }: ModuleRouteProps) {
         decisions={{ count: decisions.count, node: <ProjectDecisionsTab projectId={project.id} stamp={decisions.stamp} /> }}
         head={{
           crumb: (
-            <Link href="/m/projects" className="transition hover:text-ink">
-              Projects
-            </Link>
+            <>
+              <span>apOS</span> /{" "}
+              <Link href="/m/projects" className="transition hover:text-ink">
+                projects
+              </Link>{" "}
+              / <b>{project.name}</b>
+            </>
           ),
           title: <ProjectTitle id={project.id} name={project.name} size="head" />,
           status: word ? { word: word.charAt(0).toUpperCase() + word.slice(1), bad: project.status === "active" } : undefined,

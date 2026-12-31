@@ -1,5 +1,5 @@
 /* ---------------------------------------------------------------------------
-   The project screens' shared look: one dark card for the main number, plain
+   The project screens' shared look: the highlight card for the main number, plain
    split bars, schedule rows, step buttons that show on hover, and a side panel
    for long text. Theme tokens only. Imported once from globals.css.
 --------------------------------------------------------------------------- */
@@ -12,14 +12,18 @@
   min-width: 0;
   padding: 16px;
   border-radius: 16px;
+  font-size: 12px;
 }
-/* Ink on panel turned around: dark on a light theme, light on a dark one. */
+/* The highlight card. Kiln and furnace colour it through .hero-card, as on Today. */
 .pj-fill {
-  --on: var(--color-panel);
-  --bad: color-mix(in srgb, var(--color-flare) 45%, var(--on));
-  background: var(--color-ink);
-  color: var(--on);
-  box-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.55);
+  --on: var(--color-ink);
+  --bad: var(--color-flare);
+  color: var(--color-ink);
+}
+html:not([data-theme="kiln"], [data-theme="furnace"]) .pj-fill {
+  background:
+    linear-gradient(105deg, color-mix(in oklab, var(--color-plasma) 16%, transparent), transparent 60%),
+    var(--color-panel);
 }
 .pj-row {
   display: flex;
@@ -27,14 +31,15 @@
   justify-content: space-between;
   gap: 10px;
 }
+/* The small label over a card, as on every other page. */
 .pj-t {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-ink);
+  font: 400 10px/1.5 var(--font-mono);
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--color-ink-dim);
 }
-.pj-fill .pj-t,
 .pj-fill .pj-big {
-  color: var(--on);
+  font-size: 44px;
 }
 .pj-big {
   font-family: var(--font-display);
@@ -55,7 +60,7 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--color-ink-dim);
 }
 .pj-fill .pj-foot {
@@ -68,10 +73,10 @@
   color: var(--bad);
 }
 .pj-pill {
-  padding: 3px 10px;
+  padding: 2px 9px;
   border: 1px solid color-mix(in srgb, var(--color-ink) 16%, transparent);
   border-radius: 99px;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.4;
   color: var(--color-ink-dim);
   white-space: nowrap;
@@ -82,11 +87,8 @@
   color: var(--color-flare);
 }
 .pj-fill .pj-pill {
-  border: 0;
-  padding: 2px 10px;
-  background: var(--on);
-  color: var(--color-ink);
-  font-weight: 600;
+  border-color: color-mix(in srgb, var(--color-flare) 45%, transparent);
+  background: none;
 }
 .pj-fill .pj-pill.late {
   color: var(--color-flare);
@@ -95,12 +97,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border: 1px solid color-mix(in srgb, var(--color-ink) 14%, transparent);
-  border-radius: 9px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--color-raise) 80%, transparent);
   color: var(--color-ink);
-  font-size: 12.5px;
+  font: 500 10px/1.6 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   white-space: nowrap;
   transition: border-color 0.15s;
 }
@@ -111,25 +115,25 @@
   opacity: 0.45;
 }
 .pj-fill .pj-btn {
-  border-color: color-mix(in srgb, var(--on) 30%, transparent);
-  background: color-mix(in srgb, var(--on) 82%, var(--color-ink));
-  color: var(--color-ink);
+  border-color: color-mix(in srgb, var(--color-ink) 20%, transparent);
+  background: none;
 }
 .pj-chips {
   display: flex;
   gap: 6px;
 }
 .pj-chips > button {
-  padding: 5px 11px;
+  padding: 3px 11px;
   border: 1px solid color-mix(in srgb, var(--color-ink) 12%, transparent);
   border-radius: 99px;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--color-ink-dim);
   white-space: nowrap;
 }
 .pj-chips > button[aria-pressed="true"] {
-  background: var(--color-ink);
-  color: var(--color-raise);
+  border-color: color-mix(in srgb, var(--color-ink) 30%, transparent);
+  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
+  color: var(--color-ink);
 }
 .pj-chips > button > span {
   margin-left: 3px;
@@ -583,7 +587,7 @@ dialog.pj-side::backdrop {
   gap: 10px;
   padding-top: 9px;
   border-top: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
-  font-size: 13px;
+  font-size: 12px;
   color: var(--color-ink-faint);
 }
 .pj-next > b {
@@ -1100,21 +1104,53 @@ main:has(.pj-head) .top-title {
   gap: 6px 12px;
 }
 .pj-head .pj-crumb {
-  font-size: 13px;
+  font: 400 9px var(--font-mono);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  white-space: nowrap;
   color: var(--color-ink-faint);
 }
+.pj-head .pj-crumb > span {
+  text-transform: none;
+}
+.pj-head .pj-crumb > b {
+  font-weight: 400;
+  color: var(--color-solar);
+}
+@media (max-width: 640px) {
+  .pj-head .pj-crumb {
+    display: none;
+  }
+}
+/* The top bar's own title, at its size in each theme. */
 .pj-head h1 {
-  margin-left: -4px;
   font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.15;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  line-height: 1.4;
   color: var(--color-ink);
+}
+:is([data-theme="kiln"], [data-theme="furnace"]) .pj-head h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+}
+/* Buttons beside the project tabs and in their view bars match other pages. */
+main:has(.pj-head) .wk-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  font: 500 11px/1.5 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 .pj-tabs {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-size: 12px;
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--color-ink) 9%, transparent);
 }
 .pj-tabs > nav {

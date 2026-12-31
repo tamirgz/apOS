@@ -128,7 +128,7 @@ function IntegrationField({
   const dirty = value !== initial || (value !== "" && !saved && value === initial);
 
   return (
-    <div className="glass rounded-xl p-3">
+    <div className="glass rounded-xl p-4">
       <p className="text-sm text-ink">
         {label}{" "}
         <span className="font-mono text-[9px] uppercase tracking-widest text-ink-faint">
@@ -188,7 +188,7 @@ function IntegrationToggle({
   const [pending, startTransition] = useTransition();
 
   return (
-    <div className="glass flex items-start justify-between gap-3 rounded-xl p-3">
+    <div className="glass flex items-start justify-between gap-3 rounded-xl p-4">
       <div className="min-w-0">
         <p className="text-sm text-ink">
           {label}{" "}
@@ -295,7 +295,7 @@ function GoogleWizard({
   const hasCreds = !!values.google_client_id && !!values.google_client_secret;
 
   return (
-    <div className="glass flex flex-col gap-3 rounded-xl p-3">
+    <div className="glass flex flex-col gap-3 rounded-xl p-4">
       {!connected && (
         <div className="flex flex-col gap-1.5">
           <p className="text-xs font-semibold text-ink">
@@ -481,7 +481,7 @@ function SlackChannelPicker({
   const [saved, setSaved] = useState(false);
 
   return (
-    <div className="glass rounded-xl p-3">
+    <div className="glass rounded-xl p-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-ink">
           {label}{" "}
@@ -577,7 +577,7 @@ function SlackWizard({ values }: { values: Record<string, string> }) {
   const hasToken = !!values.slack_bot_token;
 
   return (
-    <div className="glass flex flex-col gap-3 rounded-xl p-3">
+    <div className="glass flex flex-col gap-3 rounded-xl p-4">
       <div className="flex flex-col gap-1.5">
         <p className="text-xs font-semibold text-ink">1 · Create the Slack app</p>
         <ul className="flex flex-col gap-1 text-xs leading-snug text-ink-dim">

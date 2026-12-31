@@ -70,7 +70,7 @@ export async function ConnectionsPage() {
   }));
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <SettingsNav />
       <div className="flex flex-col gap-5">
         <GoogleConnectBanner />

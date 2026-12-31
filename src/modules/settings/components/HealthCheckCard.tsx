@@ -57,7 +57,7 @@ export function HealthCheckCard({
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Activity className="size-4 text-ion" />
-          <h3 className="font-display text-sm font-semibold text-ink">
+          <h3 className="section-title">
             Local model servers — health check
           </h3>
         </div>

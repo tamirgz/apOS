@@ -81,7 +81,7 @@ function OpenWork({ live, total }: { live: HomeProject[]; total: number }) {
   const others = big.filter((x) => !hasProjectColor(x.p));
   const rest = others.reduce((n, x) => n + x.open.length, 0);
   return (
-    <section className="pj-card pj-fill">
+    <section className="pj-card pj-fill hero-card">
       <h3 className="pj-t">Open work</h3>
       <div className="grid items-center gap-x-[30px] gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)]">
         <div className="pj-big !text-[72px]">{total}</div>
@@ -143,7 +143,7 @@ function ProjectCard({ x, now }: { x: HomeProject; now: number }) {
   return (
     <Link href={`/m/projects/${p.id}`} className={cn("glass pj-card transition hover:bg-ink/4", p.status !== "active" && "opacity-75 hover:opacity-100")} title={`${p.resolvedHealth.reason} ${lastActiveLabel(p.lastActivityAt)}`.trim()}>
       <div className="pj-row !items-center">
-        <h3 dir="auto" className="min-w-0 truncate font-display text-[20px] font-bold leading-tight text-ink">
+        <h3 dir="auto" className="min-w-0 truncate font-display text-[16px] font-bold leading-tight text-ink">
           {p.name}
         </h3>
         {p.status !== "active" ? (
@@ -160,7 +160,7 @@ function ProjectCard({ x, now }: { x: HomeProject; now: number }) {
           <b>{pct}%</b>
         </div>
       )}
-      <div className="text-[13px] text-ink-dim">{total === 0 ? "No items yet" : count === 0 ? "Nothing open" : `${count} open`}</div>
+      <div className="text-ink-dim">{total === 0 ? "No items yet" : count === 0 ? "Nothing open" : `${count} open`}</div>
       {next && p.status === "active" && (
         <div className="pj-next mt-auto">
           <span>Next</span>
@@ -183,7 +183,7 @@ const Cards = ({ list, now }: { list: HomeProject[]; now: number }) => (
 function Group({ label, count, color, handle, children }: { label: string; count: number; color?: string; handle?: ReactNode; children: ReactNode }) {
   return (
     <section>
-      <h3 className="group/cat mb-2.5 flex items-center gap-2 text-[14px] font-semibold text-ink">
+      <h3 className="group/cat mb-2.5 flex items-center gap-2 section-title">
         {color && <span className="pj-dot" style={{ background: color }} />}
         {label}
         <span className="font-normal text-ink-dim">{count}</span>
@@ -200,7 +200,7 @@ function Inactive({ list, now }: { list: HomeProject[]; now: number }) {
   if (list.length === 0) return null;
   return (
     <div>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mb-2.5 flex w-full items-center gap-2 text-left text-[14px] font-semibold text-ink">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mb-2.5 flex w-full items-center gap-2 text-left section-title">
         Paused, done and archived <span className="font-normal text-ink-dim">{list.length}</span>
         <ChevronDown className={cn("size-3.5 text-ink-faint transition-transform", open && "rotate-180")} />
       </button>
@@ -333,7 +333,10 @@ export function ProjectGrid({ projects, categoryOrder, home }: { projects: Proje
   return (
     <div className="flex flex-col gap-3.5">
       <header className="pj-head">
-        <h1 className="!ml-0">Projects</h1>
+        <h1>Projects</h1>
+        <p className="pj-crumb">
+          <span>apOS</span> / <b>projects</b>
+        </p>
         <span className="pj-pill">{projects.filter((p) => p.status === "active" && p.kind !== "area").length} active</span>
         {lateItems > 0 && (
           <button type="button" className="pj-pill late" onClick={() => goCards("late")} title="Show the projects with late items">

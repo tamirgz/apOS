@@ -142,7 +142,7 @@ function RunNowButton({ agentId }: { agentId: string }) {
         e.preventDefault();
         startTransition(() => runNow(agentId));
       }}
-      className="flex items-center gap-1.5 rounded-lg border border-flare/25 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-flare transition hover:bg-flare/10 disabled:opacity-40"
+      className="flex items-center gap-1.5 rounded-lg border border-plasma/25 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-plasma transition hover:bg-plasma/10 disabled:opacity-40"
     >
       <Play className="size-3" />
       {pending ? "…" : "run now"}
@@ -202,7 +202,7 @@ function AgentCard({
           clicks through, while the toggle + run button re-enable pointer events. */}
       <div className="pointer-events-none relative z-10">
         <div className="mb-2 flex items-center gap-3">
-          <Bot className="size-4.5 text-flare" />
+          <Bot className="size-4.5 text-plasma" />
           <h3 className="font-display text-base font-medium text-ink">
             {agent.name}
           </h3>
@@ -289,7 +289,7 @@ export function AgentsList({
   });
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="mt-6 flex flex-col gap-8">
       <div>
         <div className="mb-3 flex items-center justify-between">
           <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
@@ -312,7 +312,7 @@ export function AgentsList({
                 router.push(`/m/agents/${r.value.id}`);
               })
             }
-            className="flex items-center gap-1.5 rounded-lg bg-flare/15 px-3 py-1.5 font-mono text-[10px] uppercase tracking-widest text-flare transition hover:bg-flare/25 disabled:opacity-40"
+            className="flex items-center gap-1.5 rounded-lg bg-plasma/15 px-3 py-1.5 font-mono text-[10px] uppercase tracking-widest text-plasma transition hover:bg-plasma/25 disabled:opacity-40"
           >
             <Plus className="size-3" /> new agent
           </button>
@@ -374,7 +374,7 @@ export function AgentsList({
                       router.push(`/m/agents/${r.value.id}`);
                     })
                   }
-                  className="rounded-lg border border-flare/25 px-3 py-1.5 font-mono text-[10px] uppercase tracking-widest text-flare transition hover:bg-flare/10 disabled:opacity-40"
+                  className="rounded-lg border border-plasma/25 px-3 py-1.5 font-mono text-[10px] uppercase tracking-widest text-plasma transition hover:bg-plasma/10 disabled:opacity-40"
                 >
                   {installedNames.has(t.name) ? "installed" : "install"}
                 </button>

@@ -46,7 +46,7 @@ export async function VaultPage() {
   return (
     <>
     <SectionTabs section="library" />
-    <div className="max-w-3xl">
+    <div>
       <VaultControls
         root={root}
         total={stats.total}

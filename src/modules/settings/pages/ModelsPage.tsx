@@ -21,7 +21,7 @@ export async function ModelsPage() {
   ]);
 
   return (
-    <div className="max-w-6xl">
+    <div>
       <SettingsNav />
       <div className="grid grid-cols-1 gap-x-6 gap-y-5 xl:grid-cols-2">
         <div className="flex flex-col gap-5">

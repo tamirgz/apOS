@@ -58,7 +58,7 @@ export function YearGrid({ year, shipped, today }: { year: number; shipped: Reco
   return (
     <section data-testid="year-grid" className="glass rounded-2xl px-5 py-4">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="text-sm font-medium text-ink">Finished in {year}</h2>
+        <h2 className="section-title">Finished in {year}</h2>
         <p className="text-[13px] text-ink-dim">
           {total === 0
             ? "Nothing yet. Each work item you finish fills its day."

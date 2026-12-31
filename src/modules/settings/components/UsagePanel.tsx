@@ -66,7 +66,7 @@ export async function UsagePanel() {
       <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
         agent &amp; chat usage — last 30 days
       </p>
-      <div className="glass rounded-xl p-3">
+      <div className="glass rounded-xl p-4">
         {list.length === 0 ? (
           <p className="py-3 text-center font-mono text-[10px] uppercase tracking-widest text-ink-faint">
             no runs yet

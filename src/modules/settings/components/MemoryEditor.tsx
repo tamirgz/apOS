@@ -36,7 +36,7 @@ export function AddBlock() {
           setOpen(false);
         });
       }}
-      className="glass flex flex-wrap items-center gap-2 rounded-xl p-3"
+      className="glass flex flex-wrap items-center gap-2 rounded-xl p-4"
     >
       <input
         ref={labelRef}
@@ -96,7 +96,7 @@ export function BlockField({ block, onDelete }: { block: MemoryBlock; onDelete?:
   const dirty = value !== block.value;
 
   return (
-    <div className="glass rounded-xl p-3">
+    <div className="glass rounded-xl p-4">
       <div className="mb-1 flex items-baseline justify-between">
         <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-plasma">
           {block.label}

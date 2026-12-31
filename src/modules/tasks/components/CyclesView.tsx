@@ -28,7 +28,7 @@ function OpenAgainstPlan({ c }: { c: CycleSummary }) {
   const start = new Date(c.startsAt);
   // The weekend at the end of a cycle isn't work time.
   const days = Math.max(1, lengthOf(c) - (addDays(start, lengthOf(c) - 1).getDay() === 6 ? 2 : 0));
-  if (!pts.length) return <p className="text-[13px] text-ink-dim">The line starts with the cycle&apos;s first day.</p>;
+  if (!pts.length) return <p className="text-[12px] text-ink-dim">The line starts with the cycle&apos;s first day.</p>;
   const first = pts[0].remaining;
   const last = pts[pts.length - 1].remaining;
   const top = Math.max(1, ...pts.map((p) => p.remaining));
@@ -168,7 +168,7 @@ function RunningCycle({
   return (
     <>
       <div className="grid gap-3.5 lg:grid-cols-[1fr_1.3fr]">
-        <section className="pj-card pj-fill">
+        <section className="pj-card pj-fill hero-card">
           <div className="pj-row">
             <h3 className="pj-t">{week ? "This week" : c.name}</h3>
             <span className={cn("pj-pill", mine.length > 0 && left <= 2 && "late")}>{left === 0 ? "Last day" : `${plural(left, "day")} left`}</span>
@@ -234,7 +234,7 @@ function RunningCycle({
               ))}
             </ul>
           ) : (
-            <p className="text-[13px] text-ink-dim">Nothing is open in it.</p>
+            <p className="text-[12px] text-ink-dim">Nothing is open in it.</p>
           )}
           <button type="button" className="pj-btn mt-auto self-start" onClick={() => onSelect(c.id)} title="Its page: every item, its goal and capacity, edit and delete">
             All {inIt.length}
@@ -356,7 +356,7 @@ export function CyclesView({
         />
       ))}
       {cycles.length > 0 && current.length === 0 && (
-        <p className="glass rounded-2xl px-5 py-4 text-[13px] text-ink-dim">
+        <p className="glass rounded-2xl px-5 py-4 text-[12px] text-ink-dim">
           No cycle is running right now.{" "}
           {upcoming[0] ? (
             <>

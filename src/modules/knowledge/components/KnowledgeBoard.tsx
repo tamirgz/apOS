@@ -232,7 +232,7 @@ function SectionHeader({
         className="size-2 rounded-full"
         style={color ? { background: color } : { border: "1px solid rgba(255,255,255,0.2)" }}
       />
-      <h3 className="font-display text-sm font-semibold text-ink">{label}</h3>
+      <h3 className="section-title">{label}</h3>
       <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint">
         {count}
       </span>

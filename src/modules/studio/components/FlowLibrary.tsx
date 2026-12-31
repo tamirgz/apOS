@@ -90,13 +90,9 @@ export function FlowLibrary({
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex items-end justify-between gap-4">
+      <header className="flex items-center justify-between gap-4">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.35em] text-ink-faint">
-            flows
-          </p>
-          <h1 className="font-display text-3xl font-semibold text-ink">Studio</h1>
-          <p className="mt-1 max-w-xl text-sm text-ink-dim">
+          <p className="max-w-xl text-sm text-ink-dim">
             Wire agents, sources and logic into multi-agent procedures. One
             agent&rsquo;s result routes into the next — branch, fan-out, merge.
           </p>
@@ -192,7 +188,7 @@ export function FlowLibrary({
       {flows.length === 0 ? (
         <GlassPanel className="flex flex-col items-center gap-3 px-8 py-20 text-center">
           <Workflow className="h-8 w-8 text-ink-faint" />
-          <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-ink-faint">
+          <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
             no flows yet
           </p>
           <p className="max-w-sm text-sm text-ink-dim">

@@ -64,7 +64,7 @@ export async function PersonDetailPage({ params }: ModuleRouteProps) {
 
       {followups.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="px-1 font-mono text-[10px] uppercase tracking-[0.2em] text-solar">
+          <h2 className="px-1 font-mono text-[10px] uppercase tracking-[0.3em] text-solar">
             open follow-ups
           </h2>
           {followups.map((f) => (
@@ -87,7 +87,7 @@ export async function PersonDetailPage({ params }: ModuleRouteProps) {
       )}
 
       <section className="flex flex-col gap-2">
-        <h2 className="px-1 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-dim">
+        <h2 className="px-1 font-mono text-[10px] uppercase tracking-[0.3em] text-ink-dim">
           meetings
         </h2>
         {meetings.map((m) => (

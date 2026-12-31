@@ -45,7 +45,7 @@ export function WebhooksCard({ hooks, projects }: { hooks: WebhookRow[]; project
     <section className="glass rounded-2xl p-4" aria-labelledby="webhooks-title">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 id="webhooks-title" className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
+          <h3 id="webhooks-title" className="flex items-center gap-2 section-title">
             <Webhook className="size-4 text-ion" /> Webhooks
           </h3>
           <p className="mt-1 text-xs leading-snug text-ink-dim">

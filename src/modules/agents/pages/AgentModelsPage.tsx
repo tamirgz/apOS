@@ -18,7 +18,7 @@ export async function AgentModelsPage() {
     .from(agents)
     .orderBy(asc(agents.name));
   return (
-    <div className="max-w-4xl">
+    <div>
       <SectionTabs section="automation" />
       <AgentModelsPanel agents={rows} />
     </div>

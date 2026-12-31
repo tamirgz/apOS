@@ -35,7 +35,7 @@ export function ThemePicker({ current }: { current: string }) {
   return (
     <div>
       <div className="mb-4">
-        <h2 className="font-display text-lg font-semibold text-ink">Theme</h2>
+        <h2 className="section-title">Theme</h2>
         <p className="text-sm text-ink-dim">
           Pick a look. Applies instantly and is saved for next time.
         </p>

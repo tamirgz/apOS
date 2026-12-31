@@ -84,7 +84,7 @@ export function PlaneImport({ onClose }: { onClose: () => void }) {
         </button>
         <header className="flex items-center gap-2 pr-8">
           <Download className="size-4 text-ion" />
-          <h2 className="font-display text-lg text-ink">Import from Plane</h2>
+          <h2 className="section-title">Import from Plane</h2>
         </header>
 
         {!state ? (

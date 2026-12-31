@@ -359,7 +359,7 @@ export function RoutinesPanel({
     <section className="mt-8">
       <div className="mb-3 flex items-center gap-2">
         <Repeat className="size-4 text-ion" />
-        <h3 className="font-mono text-[11px] uppercase tracking-[0.3em] text-ink-faint">
+        <h3 className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
           routines
         </h3>
         <span className="font-mono text-[10px] text-ink-faint">{routines.length}</span>

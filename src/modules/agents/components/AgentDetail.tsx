@@ -205,7 +205,7 @@ export function AgentDetail({
           onClick={() =>
             startTransition(() => runNow(agent.id))
           }
-          className="ml-auto flex items-center gap-1.5 rounded-lg bg-flare/15 px-3 py-1.5 font-mono text-[10px] uppercase tracking-widest text-flare transition hover:bg-flare/25 disabled:opacity-40"
+          className="ml-auto flex items-center gap-1.5 rounded-lg bg-plasma/15 px-3 py-1.5 font-mono text-[10px] uppercase tracking-widest text-plasma transition hover:bg-plasma/25 disabled:opacity-40"
         >
           <Play className="size-3" /> run now
         </button>
@@ -222,8 +222,8 @@ export function AgentDetail({
           className={cn(
             "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest transition",
             confirmDelete
-              ? "border-flare/50 bg-flare/15 text-flare"
-              : "border-white/8 text-ink-faint hover:text-flare",
+              ? "border-plasma/50 bg-plasma/15 text-plasma"
+              : "border-white/8 text-ink-faint hover:text-plasma",
           )}
         >
           <Trash2 className="size-3" />
@@ -257,7 +257,7 @@ export function AgentDetail({
               {doc.suggests.length ? (
                 doc.suggests.map((s) => (
                   <li key={s.name} className="text-[11px] leading-snug text-ink-dim">
-                    <code className="text-flare">{s.name}</code> — {s.gist}
+                    <code className="text-plasma">{s.name}</code> — {s.gist}
                   </li>
                 ))
               ) : (
@@ -297,7 +297,7 @@ export function AgentDetail({
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             rows={4}
-            className="w-full resize-y rounded-lg border border-white/8 bg-abyss/50 p-3 font-mono text-xs leading-relaxed text-ink outline-none focus:border-flare/30"
+            className="w-full resize-y rounded-lg border border-white/8 bg-abyss/50 p-3 font-mono text-xs leading-relaxed text-ink outline-none focus:border-plasma/30"
           />
         </div>
         <div>
@@ -311,7 +311,7 @@ export function AgentDetail({
               setScheduleError(null);
             }}
             placeholder="0 8 * * *"
-            className="w-48 rounded-lg border border-white/8 bg-abyss/50 px-3 py-2 font-mono text-xs text-ink outline-none focus:border-flare/30"
+            className="w-48 rounded-lg border border-white/8 bg-abyss/50 px-3 py-2 font-mono text-xs text-ink outline-none focus:border-plasma/30"
           />
           {scheduleError && (
             <p className="mt-1 font-mono text-[10px] text-flare">{scheduleError}</p>
@@ -328,7 +328,7 @@ export function AgentDetail({
                 setProvider(e.target.value as AIProviderId | "");
                 setModel("");
               }}
-              className="h-9 rounded-lg border border-white/8 bg-abyss/50 px-3 font-mono text-xs text-ink outline-none focus:border-flare/30"
+              className="h-9 rounded-lg border border-white/8 bg-abyss/50 px-3 font-mono text-xs text-ink outline-none focus:border-plasma/30"
             >
               <option value="">use default route</option>
               {AI_PROVIDERS.map((p) => (
@@ -341,7 +341,7 @@ export function AgentDetail({
               <select
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                className="h-9 min-w-56 flex-1 rounded-lg border border-white/8 bg-abyss/50 px-3 font-mono text-xs text-ink outline-none focus:border-flare/30"
+                className="h-9 min-w-56 flex-1 rounded-lg border border-white/8 bg-abyss/50 px-3 font-mono text-xs text-ink outline-none focus:border-plasma/30"
               >
                 {model && !models.includes(model) && (
                   <option value={model}>{model}</option>
@@ -373,7 +373,7 @@ export function AgentDetail({
               <select
                 value={fallbackModel}
                 onChange={(e) => setFallbackModel(e.target.value)}
-                className="h-9 w-64 rounded-lg border border-white/8 bg-abyss/50 px-3 font-mono text-xs text-ink outline-none focus:border-flare/30"
+                className="h-9 w-64 rounded-lg border border-white/8 bg-abyss/50 px-3 font-mono text-xs text-ink outline-none focus:border-plasma/30"
               >
                 <option value="">no fallback</option>
                 {ollamaModels.map((m) => (
@@ -395,7 +395,7 @@ export function AgentDetail({
               value={turnBudget}
               onChange={(e) => setTurnBudget(e.target.value)}
               placeholder="default"
-              className="h-9 w-32 rounded-lg border border-white/8 bg-abyss/50 px-3 font-mono text-xs text-ink outline-none focus:border-flare/30"
+              className="h-9 w-32 rounded-lg border border-white/8 bg-abyss/50 px-3 font-mono text-xs text-ink outline-none focus:border-plasma/30"
             />
             <span className="ml-2 font-mono text-[9px] text-ink-faint">
               raise for many-item runs (digest N projects, edit N files)

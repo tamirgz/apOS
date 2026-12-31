@@ -5,7 +5,7 @@ export const agentsManifest: ModuleManifest = {
   id: "agents",
   title: "Agents",
   icon: Bot,
-  accent: "var(--color-flare)",
+  accent: "var(--color-plasma)",
   nav: { order: 71, group: "Automation" },
   searchable: true,
   commands: [

@@ -335,7 +335,7 @@ function ColorPicker({ id, projectKey, color, onSet }: { id: string; projectKey:
         <i style={{ background: projectColor({ key: projectKey }) }} aria-hidden /> Default
       </button>
       {PROJECT_COLORS.map((c) => (
-        <button key={c.light} type="button" aria-pressed={now === c.light} aria-label={c.name} title={c.name} onClick={() => pick(c.light)}>
+        <button key={c.id} type="button" aria-pressed={now === c.id} aria-label={c.name} title={c.name} onClick={() => pick(c.id)}>
           <i style={{ background: swatchColor(c) }} aria-hidden />
         </button>
       ))}

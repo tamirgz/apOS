@@ -44,6 +44,8 @@
 }
 
 :root {
+  /* Mixed into every project colour. Set here so a card that retunes the accent keeps them the same. */
+  --project-tint: var(--color-plasma);
   color-scheme: dark;
 }
 

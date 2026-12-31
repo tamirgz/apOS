@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { ChevronLeft, GitCommitHorizontal, Layers, Link2 } from "lucide-react";
 import { cn } from "@/core/ui/cn";
 import { useNow } from "@/core/ui/useNow";
@@ -10,12 +10,14 @@ import type { TaskStatus } from "../schema";
 import { BOARD_STATUSES, PRIORITY_META, STATUS_META, displayTitle, plainTitle } from "../states";
 import { DueWord, isLate, nextStep } from "./pj-kit";
 import { readPref, writePref } from "./prefs";
-import { ClaimChip, Est, LabelPills, PriorityGlyph, StateGlyph, TitleTag, Who, botOwned, isClosed, liveClaim, splitTitle } from "./work-ui";
+import { ClaimChip, Due, Est, LabelPills, PriorityGlyph, StateGlyph, TitleTag, Who, botOwned, isClosed, liveClaim, splitTitle } from "./work-ui";
 
 const DONE_WINDOW_DAYS = 14;
 /** Cards a column starts with, and how many more each "N more" adds. */
 const FIRST_CARDS = 6;
 const MORE_CARDS = 50;
+/** The all-work page starts with more. */
+const DETAIL_CARDS = 25;
 const DAY = 86_400_000;
 
 export interface Flags {
@@ -58,6 +60,34 @@ export function ItemMarks({ item, flags, sub }: { item: WorkItem; flags: Flags; 
 /** How much a card or row says: its title and next step, a single line, or everything. */
 export type Density = "short" | "line" | "full";
 
+/** Dragging a card, and dropping another one in front of it. */
+function useCardDrag(id: string, on: { onDragStart: () => void; onDragEnd: () => void; onDropBefore: () => void }) {
+  const [over, setOver] = useState(false);
+  return {
+    over: over && "before:absolute before:inset-x-2 before:-top-1.5 before:h-0.5 before:rounded-full before:bg-plasma",
+    drag: {
+      draggable: true,
+      onDragStart: (e: DragEvent) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", id);
+        on.onDragStart();
+      },
+      onDragEnd: on.onDragEnd,
+      onDragOver: (e: DragEvent) => {
+        e.preventDefault();
+        if (!over) setOver(true);
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e: DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        on.onDropBefore();
+      },
+    },
+  };
+}
+
 function Card({
   item,
   flags,
@@ -80,12 +110,12 @@ function Card({
   density: Density;
   moduleName?: string;
   onOpen: () => void;
-  onStep: (item: WorkItem, to: TaskStatus) => void;
+  onStep?: (item: WorkItem, to: TaskStatus) => void;
   onDragStart: () => void;
   onDragEnd: () => void;
   onDropBefore: () => void;
 }) {
-  const [over, setOver] = useState(false);
+  const { over, drag } = useCardDrag(item.id, { onDragStart, onDragEnd, onDropBefore });
   const now = useNow();
   const full = displayTitle(item);
   const { tag, text } = splitTitle(full);
@@ -98,24 +128,7 @@ function Card({
 
   return (
     <div
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", item.id);
-        onDragStart();
-      }}
-      onDragEnd={onDragEnd}
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (!over) setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setOver(false);
-        onDropBefore();
-      }}
+      {...drag}
       onClick={onOpen}
       title={[moduleName, plainTitle(item.title)].filter(Boolean).join(" · ")}
       className={cn(
@@ -123,7 +136,7 @@ function Card({
         density === "line" && "gap-1 py-1.5",
         selected && "sel",
         dragging && "dragging",
-        over && "before:absolute before:inset-x-2 before:-top-1.5 before:h-0.5 before:rounded-full before:bg-plasma",
+        over,
       )}
     >
       {density === "full" && (
@@ -168,7 +181,7 @@ function Card({
               <span className="pj-hi">{PRIORITY_META[item.priority].label}</span>
             ) : null}
           </span>
-          {step && (
+          {step && onStep && (
             <button
               type="button"
               className="pj-btn pj-step"
@@ -187,6 +200,97 @@ function Card({
   );
 }
 
+/** The card on the all-work page: priority, labels, points, dates and who has it. `compact` puts it on one line. */
+function DetailCard({
+  item,
+  flags,
+  sub,
+  selected,
+  dragging,
+  compact,
+  onOpen,
+  onDragStart,
+  onDragEnd,
+  onDropBefore,
+}: {
+  item: WorkItem;
+  flags: Flags;
+  sub?: { done: number; total: number };
+  selected: boolean;
+  dragging: boolean;
+  compact: boolean;
+  onOpen: () => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+  onDropBefore: () => void;
+}) {
+  const { over, drag } = useCardDrag(item.id, { onDragStart, onDragEnd, onDropBefore });
+  const now = useNow();
+  const { tag, text } = splitTitle(displayTitle(item));
+  const blocker = flags.blocked.has(item.id) ? (flags.blockerOf.get(item.id) ?? "blocked") : null;
+  const bot = botOwned(flags.delegated[item.id]);
+  const closed = isClosed(item.status);
+  const claim = liveClaim(item, now);
+
+  return (
+    <div
+      {...drag}
+      onClick={onOpen}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      title={plainTitle(item.title)}
+      className={cn(
+        "wk-card outline-none focus-visible:ring-1 focus-visible:ring-plasma/60",
+        compact && "gap-1 py-1.5",
+        selected && "sel",
+        dragging && "dragging",
+        over,
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-[7px]">
+        <PriorityGlyph p={item.priority} />
+        <span className="shrink-0 font-mono text-[11.5px] text-ink-faint">{item.identifier}</span>
+        {blocker && (
+          <span className="wk-blocked" title={blocker === "blocked" ? "Blocked by an open item" : `Blocked by ${blocker}`}>
+            ⛓ {blocker}
+          </span>
+        )}
+        {claim && <ClaimChip claim={claim} />}
+        {compact && (
+          <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px]", closed ? "text-ink-faint line-through" : "text-ink")}>
+            {text}
+          </span>
+        )}
+        <span className="ml-auto">
+          <Who bot={bot} />
+        </span>
+      </div>
+      {!compact && (
+        <>
+          {tag && (
+            <div className="-mb-1 flex min-w-0">
+              <TitleTag tag={tag} />
+            </div>
+          )}
+          <p dir="auto" className={cn("line-clamp-3 text-[13.5px] leading-[1.35]", closed ? "text-ink-faint line-through" : "text-ink")}>
+            {text}
+          </p>
+          {(item.labels.length > 0 || item.estimate != null || item.dueAt || sub || flags.commits[item.id] || bot) && (
+            <div className="flex flex-wrap items-center gap-[5px]">
+              <LabelPills labels={item.labels} max={2} />
+              <Est n={item.estimate} />
+              <Due item={item} now={now} />
+              <ItemMarks item={item} flags={flags} sub={sub} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function subCounts(all: WorkItem[]) {
   const m = new Map<string, { done: number; total: number }>();
   for (const t of all) {
@@ -199,7 +303,10 @@ export function subCounts(all: WorkItem[]) {
   return m;
 }
 
-/** Kanban: one column per state, drag to move or reorder; the button on a card moves it one step on. */
+/**
+ * Kanban: one column per state, drag to move or reorder. A project's cards are short, with a
+ * button that moves them one step on; with `compact` set (the all-work page) they show every detail.
+ */
 export function Board({
   items,
   all,
@@ -209,12 +316,15 @@ export function Board({
   onMove,
   onStep,
   density = "short",
+  compact,
   moduleNames,
 }: {
+  /** Set: cards with every detail, on one line when true. Left out: a project's cards, by `density`. */
+  compact?: boolean;
   density?: Density;
   /** features:<id> → name, for the card's tooltip. */
   moduleNames?: Map<string, string>;
-  onStep: (item: WorkItem, to: TaskStatus) => void;
+  onStep?: (item: WorkItem, to: TaskStatus) => void;
   items: WorkItem[];
   all: WorkItem[];
   flags: Flags;
@@ -239,6 +349,8 @@ export function Board({
   const [limit, setLimit] = useState<Partial<Record<TaskStatus, number>>>({});
   const now = useNow();
   const subs = useMemo(() => subCounts(all), [all]);
+  const detail = compact !== undefined;
+  const showPoints = detail || density === "full";
 
   const columns = BOARD_STATUSES.map((status) => {
     let col = items.filter((t) => t.status === status).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -249,7 +361,7 @@ export function Board({
       col = recent.sort((a, b) => +new Date(b.completedAt!) - +new Date(a.completedAt!));
     }
     const pts = col.reduce((n, t) => n + (t.estimate ?? 0), 0);
-    return { status, col, hidden, pts, cap: limit[status] ?? FIRST_CARDS };
+    return { status, col, hidden, pts, cap: limit[status] ?? (detail ? DETAIL_CARDS : FIRST_CARDS) };
   });
 
   const dropAt = (status: TaskStatus, before: WorkItem | null) => {
@@ -322,14 +434,14 @@ export function Board({
               <StateGlyph s={status} />
               <h2 className="font-semibold text-ink">{meta.label}</h2>
               <span className="font-mono text-[11.5px] tabular-nums text-ink-faint">{(col.length + hidden).toLocaleString("en")}</span>
-              {density === "full" && pts > 0 && <span className="ml-auto font-mono text-[11px] tabular-nums text-ink-faint">{pts} pts</span>}
+              {showPoints && pts > 0 && <span className="ml-auto font-mono text-[11px] tabular-nums text-ink-faint">{pts} pts</span>}
               {status === "done" && (
                 <button
                   type="button"
                   onClick={toggleDone}
                   title="Fold the Done column"
                   aria-label="Fold the Done column"
-                  className={cn("rounded p-0.5 text-ink-faint transition hover:bg-ink/6 hover:text-ink", (density !== "full" || pts === 0) && "ml-auto")}
+                  className={cn("rounded p-0.5 text-ink-faint transition hover:bg-ink/6 hover:text-ink", (!showPoints || pts === 0) && "ml-auto")}
                 >
                   <ChevronLeft className="size-3.5" />
                 </button>
@@ -345,29 +457,36 @@ export function Board({
                 {overCol === status && dragId ? "drop here" : "nothing here"}
               </div>
             )}
-            {col.slice(0, cap).map((t) => (
-              <Card
-                key={t.id}
-                item={t}
-                flags={flags}
-                sub={subs.get(t.id)}
-                density={density}
-                moduleName={t.featureRef ? moduleNames?.get(t.featureRef) : undefined}
-                onStep={onStep}
-                selected={selectedId === t.id}
-                dragging={dragId === t.id}
-                onOpen={() => onOpen(t.id)}
-                onDragStart={() => setDragId(t.id)}
-                onDragEnd={() => {
+            {col.slice(0, cap).map((t) => {
+              const card = {
+                item: t,
+                flags,
+                sub: subs.get(t.id),
+                selected: selectedId === t.id,
+                dragging: dragId === t.id,
+                onOpen: () => onOpen(t.id),
+                onDragStart: () => setDragId(t.id),
+                onDragEnd: () => {
                   setDragId(null);
                   setOverCol(null);
-                }}
-                onDropBefore={() => dropAt(status, t)}
-              />
-            ))}
+                },
+                onDropBefore: () => dropAt(status, t),
+              };
+              return detail ? (
+                <DetailCard key={t.id} {...card} compact={compact} />
+              ) : (
+                <Card key={t.id} {...card} density={density} moduleName={t.featureRef ? moduleNames?.get(t.featureRef) : undefined} onStep={onStep} />
+              );
+            })}
             {col.length > cap && (
-              <button type="button" onClick={() => setLimit((l) => ({ ...l, [status]: cap + MORE_CARDS }))} className="pj-btn self-center">
-                {(col.length - cap).toLocaleString("en")} more
+              <button
+                type="button"
+                onClick={() => setLimit((l) => ({ ...l, [status]: cap + MORE_CARDS }))}
+                className={detail ? more : "pj-btn self-center"}
+              >
+                {detail
+                  ? `show ${Math.min(MORE_CARDS, col.length - cap)} more · ${col.length - cap} hidden`
+                  : `${(col.length - cap).toLocaleString("en")} more`}
               </button>
             )}
             {status === "done" && (hidden > 0 || olderDone) && (

@@ -202,7 +202,7 @@ function SectionHeader({ group }: { group: NoteGroup }) {
         className="size-2 rounded-full"
         style={group.color ? { background: group.color } : { border: "1px solid rgba(255,255,255,0.2)" }}
       />
-      <h3 className="font-display text-sm font-semibold text-ink">{group.label}</h3>
+      <h3 className="section-title">{group.label}</h3>
       {group.kind === "area" && (
         <span className="rounded border border-white/8 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-widest text-ink-faint">
           area
@@ -241,7 +241,7 @@ export function NotesGrid({
       <header className="mb-5 flex items-center justify-between">
         <div className="flex items-center gap-2 px-1">
           <span className="dot" style={{ color: "var(--color-violet)" }} />
-          <h2 className="font-display text-sm font-medium uppercase tracking-[0.2em] text-ink-dim">
+          <h2 className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-dim">
             Logbook
           </h2>
           <span className="ml-2 font-mono text-xs tabular-nums text-ink-faint">

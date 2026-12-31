@@ -88,7 +88,7 @@ export default async function NotificationsPage({
   }
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {FILTERS.map((x) => (
           <Link

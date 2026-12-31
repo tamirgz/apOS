@@ -97,7 +97,7 @@ function RouteRow({ route }: { route: AiRoute }) {
     (savedFb?.model ?? "") !== (fbProvider ? fbModel : "");
 
   return (
-    <div className="glass flex flex-wrap items-center gap-2.5 rounded-xl p-3">
+    <div className="glass flex flex-wrap items-center gap-2.5 rounded-xl p-4">
       <div className="min-w-40">
         <p className="text-sm text-ink">
           {KEY_LABELS[route.taskKey] ?? route.taskKey}

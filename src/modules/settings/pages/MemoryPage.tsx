@@ -38,7 +38,7 @@ export async function MemoryPage() {
   const ordered = [...blocks].sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
 
   return (
-    <div className="max-w-6xl">
+    <div>
       <SettingsNav />
       <MemoryView
         blocks={ordered}

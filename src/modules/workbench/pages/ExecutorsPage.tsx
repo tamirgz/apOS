@@ -11,7 +11,7 @@ export async function ExecutorsPage() {
     getFreeModelHealthSummary(),
   ]);
   return (
-    <div className="max-w-4xl">
+    <div>
       <SectionTabs section="automation" />
       <ExecutorsPanel
         executors={executors}

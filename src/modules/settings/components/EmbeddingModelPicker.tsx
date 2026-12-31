@@ -28,7 +28,7 @@ export function EmbeddingModelPicker({ initial }: { initial: string }) {
       <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
         semantic search — offline embeddings
       </p>
-      <div className="glass rounded-xl p-3">
+      <div className="glass rounded-xl p-4">
         <p className="text-sm text-ink">
           Embedding model{" "}
           <span className="font-mono text-[9px] uppercase tracking-widest text-ink-faint">

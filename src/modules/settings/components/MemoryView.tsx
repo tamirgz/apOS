@@ -89,7 +89,7 @@ function CoreBand({ blocks, injected, budget, protectedLabels, now }: { blocks: 
   return (
     <section aria-label="Core blocks" className="glass grid gap-5 rounded-2xl p-5 md:grid-cols-[180px_1fr]">
       <Layer n={1} tone="var(--color-plasma)" title="always in mind">
-        <h2 className="font-display text-lg text-ink">Core blocks</h2>
+        <h2 className="section-title">Core blocks</h2>
         <p className="text-[12.5px] leading-snug text-ink-dim">Sent with every chat and agent call.</p>
         <p className="mt-1">
           <span className="font-display text-[28px] leading-none tabular-nums text-ink">{injected.toLocaleString()}</span>
@@ -205,7 +205,7 @@ function ArchiveBand({ entries, now }: { entries: ArchiveEntry[]; now: number })
   return (
     <section aria-label="Archive" className="glass grid gap-5 rounded-2xl p-5 md:grid-cols-[180px_1fr]">
       <Layer n={2} tone="var(--color-violet)" title="recalled when relevant">
-        <h2 className="font-display text-lg text-ink">Archive</h2>
+        <h2 className="section-title">Archive</h2>
         <p className="text-[12.5px] leading-snug text-ink-dim">Facts, decisions, lessons and events. A call pulls in the closest few.</p>
         <p className="mt-1">
           <span className="font-display text-[28px] leading-none tabular-nums text-ink">{entries.length}</span>
@@ -398,7 +398,7 @@ export function MemoryView({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="font-display text-2xl tracking-wide text-ink">What apOS remembers</h1>
+        <h2 className="section-title">What apOS remembers</h2>
         <p className="mt-1 max-w-[70ch] text-[13.5px] text-ink-dim">
           Three layers, ordered by how close they sit to the model. The pills between them are the jobs that move memory from one layer to another.
         </p>
@@ -409,7 +409,7 @@ export function MemoryView({
       <Flow items={[{ up: true, text: "after every agent run · a one-line self-lesson" }, { text: "03:30 nightly · prune old events, merge duplicates" }]} />
       <section aria-label="Your library" className="glass grid gap-5 rounded-2xl p-5 md:grid-cols-[180px_1fr]">
         <Layer n={3} tone="var(--color-ion)" title="searched on demand">
-          <h2 className="font-display text-lg text-ink">Your library</h2>
+          <h2 className="section-title">Your library</h2>
           <p className="text-[12.5px] leading-snug text-ink-dim">Your own material, not agent-written. It&apos;s searched alongside the archive.</p>
         </Layer>
         <div className="grid gap-2.5 sm:grid-cols-3">

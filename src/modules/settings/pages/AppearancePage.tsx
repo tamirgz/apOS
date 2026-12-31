@@ -7,7 +7,7 @@ import { SettingsNav } from "../components/SettingsNav";
 export async function AppearancePage() {
   const current = (await getSetting("theme").catch(() => null)) || DEFAULT_THEME;
   return (
-    <div className="max-w-4xl">
+    <div>
       <SettingsNav />
       <ThemePicker current={current} />
     </div>

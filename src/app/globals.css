@@ -106,6 +106,15 @@ body {
   color: var(--accent);
 }
 
+/* The heading of a named section or card, the same size on every page. */
+@utility section-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-ink);
+}
+
 /* Small rounded chip that holds a card's glyph. */
 @utility icon-chip {
   display: grid;

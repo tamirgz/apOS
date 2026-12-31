@@ -93,7 +93,7 @@ export function Overview({
   return (
     <div className="flex flex-col gap-3.5">
       <div className="pj-three">
-        <section className="pj-card pj-fill" aria-label="Open work">
+        <section className="pj-card pj-fill hero-card" aria-label="Open work">
           <div className="pj-t">Open work</div>
           <BigNumber n={open.length.toLocaleString("en")} of={open.length === 1 ? "item" : "items"} />
           <SplitBar {...all} />

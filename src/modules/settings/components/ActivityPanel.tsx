@@ -122,7 +122,7 @@ export async function ActivityPanel() {
         <h3 className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
           things you create
         </h3>
-        <div className="glass rounded-xl p-3">
+        <div className="glass rounded-xl p-4">
           <table className="w-full text-sm">
             <thead>
               <tr className="font-mono text-[9px] uppercase tracking-widest text-ink-faint">
@@ -155,7 +155,7 @@ export async function ActivityPanel() {
         <h3 className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
           cards raised for you — last 30 days
         </h3>
-        <div className="glass rounded-xl p-3">
+        <div className="glass rounded-xl p-4">
           {cardRows.length === 0 ? (
             <p className="py-3 text-center font-mono text-[10px] uppercase tracking-widest text-ink-faint">no cards</p>
           ) : (
@@ -204,7 +204,7 @@ export async function ActivityPanel() {
         <h3 className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
           key actions — last 30 days
         </h3>
-        <div className="glass rounded-xl p-3">
+        <div className="glass rounded-xl p-4">
           {actionRows.length === 0 ? (
             <p className="py-3 text-center font-mono text-[10px] uppercase tracking-widest text-ink-faint">
               nothing recorded yet

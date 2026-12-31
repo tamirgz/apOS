@@ -93,7 +93,7 @@ export function SortDump({
   return (
     <section aria-label="Sort the dump" data-testid="sort-dump" className="glass mt-2 overflow-hidden rounded-2xl">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/6 px-4 py-2.5">
-        <h2 className="text-sm font-medium text-ink">Check, then create</h2>
+        <h2 className="section-title">Check, then create</h2>
         <span aria-live="polite" className="font-mono text-[10px] text-ink-faint">
           {asking ? "suggesting kind and project…" : `${chosen.length} of ${rows.length} selected`}
           {lines.length > MAX_ROWS && ` · first ${MAX_ROWS} of ${lines.length} lines, the rest stay in the box`}

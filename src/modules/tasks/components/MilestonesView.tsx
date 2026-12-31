@@ -264,18 +264,18 @@ function StagePath({ all, stats, onOpen }: { all: MilestoneInfo[]; stats: Map<st
       </div>
       {cur && s && (
         <div className="grid items-stretch gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
-          <section className="pj-card pj-fill" aria-label="The current stage">
+          <section className="pj-card pj-fill hero-card" aria-label="The current stage">
             <div className="pj-row">
               <div className="pj-t">{cur.name}, the current stage</div>
               {late > 0 && <span className="pj-pill late">{late}d late</span>}
             </div>
             <BigNumber n={s.open} of={s.open === 1 ? "item left" : "items left"} />
             <SplitBar done={s.done} todo={s.open} />
-            <p className="text-[13.5px] opacity-80">
+            <p className="opacity-80">
               {s.done} of {s.total} done
             </p>
             {s.open > 0 && (
-              <p className="text-[13.5px] opacity-80">
+              <p className="opacity-80">
                 {s.forecastAt == null ? (
                   "Nothing finished lately, so there is no end date yet."
                 ) : s.forecastBeyond ? (
@@ -356,11 +356,13 @@ export function MilestonesView({
   const { stats } = useMilestoneStats(bundle, items);
   const names = useMemo(() => new Map(bundle.milestones.map((m) => [m.id, m.name])), [bundle.milestones]);
   const byProject = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  const shown = orderMilestones(bundle.milestones).filter((m) => inFilter(m, filter));
+  // Across all projects, leave out milestones of archived projects: they have no name to group under.
+  const listed = projectId ? bundle.milestones : bundle.milestones.filter((m) => byProject.has(m.projectId));
+  const shown = orderMilestones(listed).filter((m) => inFilter(m, filter));
   const groups = new Map<string, MilestoneInfo[]>();
   for (const m of shown) groups.set(projectId ? "" : m.projectId, [...(groups.get(projectId ? "" : m.projectId) ?? []), m]);
-  const count = (f: Filter) => bundle.milestones.filter((m) => inFilter(m, f)).length;
-  const late = bundle.milestones.filter((m) => stats.get(m.id)?.outlook === "late").length;
+  const count = (f: Filter) => listed.filter((m) => inFilter(m, f)).length;
+  const late = listed.filter((m) => stats.get(m.id)?.outlook === "late").length;
   const created = (id: string) => {
     setAdding(false);
     onOpen(id);
@@ -420,11 +422,11 @@ export function MilestonesView({
         <div className="glass flex flex-col items-center gap-2 rounded-2xl px-5 py-10 text-center">
           <Flag className="size-5 text-ink-faint" aria-hidden />
           <p className="max-w-md text-sm text-ink-dim">
-            {bundle.milestones.length === 0
+            {listed.length === 0
               ? "No milestones yet. A milestone is a product stage, such as Visibility or the MVP. It's built from capabilities and the modules, items and other work that deliver them."
               : "Nothing here with this filter."}
           </p>
-          {bundle.milestones.length === 0 && (
+          {listed.length === 0 && (
             <p className="max-w-md text-xs text-ink-faint">
               {projectId ? "Create one with New milestone. " : "Create one on a project's Milestones tab. "}Agents can also create and fill milestones
               through the apOS MCP tools <code className="font-mono">milestones.create</code> and <code className="font-mono">milestones.addContent</code>.

@@ -59,7 +59,7 @@ export function StateBar({ s, className }: { s?: ModuleStats; className?: string
 const isLate = (f: WorkFeature, now: number) =>
   !!f.targetAt && f.status !== "shipped" && f.status !== "cancelled" && +new Date(f.targetAt) + DAY < now;
 
-function StatusChip({ status }: { status: FeatureStatus }) {
+export function StatusChip({ status }: { status: FeatureStatus }) {
   return (
     <span className="wk-chip !px-2 !py-px !text-[11px]" style={{ color: FEATURE_META[status].color }}>
       <i className="dot" />
@@ -68,7 +68,7 @@ function StatusChip({ status }: { status: FeatureStatus }) {
   );
 }
 
-function ModuleGlyph({ status, size = 14 }: { status: FeatureStatus; size?: number }) {
+export function ModuleGlyph({ status, size = 14 }: { status: FeatureStatus; size?: number }) {
   return <Diamond className="shrink-0" style={{ width: size, height: size, color: FEATURE_META[status].color }} fill="currentColor" fillOpacity={status === "shipped" ? 0.9 : 0.25} aria-hidden />;
 }
 

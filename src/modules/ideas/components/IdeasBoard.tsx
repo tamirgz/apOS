@@ -205,7 +205,7 @@ export function IdeasBoard({ items }: { items: Idea[] }) {
             <section key={stage} className="min-h-40">
               <header className="mb-3 flex items-center gap-2 px-1">
                 <span className="dot" style={{ color: meta.accent }} />
-                <h2 className="font-display text-sm font-medium uppercase tracking-[0.2em] text-ink-dim">
+                <h2 className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-dim">
                   {meta.label}
                 </h2>
                 <span className="ml-auto font-mono text-xs tabular-nums text-ink-faint">

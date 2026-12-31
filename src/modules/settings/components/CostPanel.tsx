@@ -101,7 +101,7 @@ export async function CostPanel() {
       <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-ink-faint">
         model cost — last 30 days · {usd(total)}
       </p>
-      <div className="glass flex flex-col gap-4 rounded-xl p-3">
+      <div className="glass flex flex-col gap-4 rounded-xl p-4">
         {byProvider.length === 0 ? (
           <p className="py-3 text-center font-mono text-[10px] uppercase tracking-widest text-ink-faint">
             no model calls recorded yet
